@@ -1,0 +1,273 @@
+import AppKit
+import CoreImage.CIFilterBuiltins
+import CryptoKit
+import Network
+import ServiceManagement
+import SwiftUI
+import UserNotifications
+
+// Protocol: see README.md. Mac is the server; the phone finds it via Bonjour.
+
+let defaults = UserDefaults.standard
+let macName = Host.current().localizedName ?? "Mac"
+let center = UNUserNotificationCenter.current()
+
+struct Hello: Codable { var name, pk, e: String; var pair: Bool? }
+
+@MainActor @Observable final class Eco: NSObject, UNUserNotificationCenterDelegate {
+    var peer: String?
+    var pairURI: String?
+    var phoneName = defaults.string(forKey: "phoneName")
+    var battery: Int?
+    var charging = false
+    var signal = 0
+    var notificationsOff = false
+    var media = (title: "", artist: "", playing: false)
+    var browser: NSRunningApplication?
+    var call: String? { didSet { call == nil ? callPanel?.orderOut(nil) : showCall() } }
+    var callPhoto: NSImage?
+    @ObservationIgnored var lastClip = ""
+    @ObservationIgnored var clipPending = false
+    @ObservationIgnored var callPanel: NSPanel?
+    @ObservationIgnored var token: Data?
+    @ObservationIgnored var session: Session?
+    @ObservationIgnored var clipCount = NSPasteboard.general.changeCount
+    @ObservationIgnored var incoming: [String: (FileHandle, URL)] = [:]
+    @ObservationIgnored let key = loadKey()
+    override init() {
+        super.init()
+        center.delegate = self
+        center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        let mute = UNNotificationAction(identifier: "mute", title: "Turn Off for This App", options: .destructive)
+        center.setNotificationCategories([.init(identifier: "reply", actions: [UNTextInputNotificationAction(identifier: "reply", title: "Reply", textInputButtonTitle: "Send", textInputPlaceholder: "Message"), mute], intentIdentifiers: []),
+                                          .init(identifier: "notif", actions: [mute], intentIdentifiers: [])])
+        if Bundle.main.bundlePath.hasPrefix("/Applications"), SMAppService.mainApp.status != .enabled { try? SMAppService.mainApp.register() }
+        if CommandLine.arguments.contains("--pair") { togglePair(); print(pairURI!); fflush(stdout) }
+        Task { try? await NetworkListener(for: .bonjour(name: macName, type: "_eco._tcp")) { TCP() }.run { c in do { try await self.serve(c) } catch { NSLog("eco: %@", "\(error)") } } }
+        Task { while true { try? await Task.sleep(for: .milliseconds(500)); pollClipboard() } }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { n in
+            let a = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            if browsers[a?.bundleIdentifier ?? ""] != nil { MainActor.assumeIsolated { self.browser = a } }
+        }
+    }
+
+    func serve(_ c: NetworkConnection<TCP>) async throws {
+        let ch = try await c.frame(), h = try JSONDecoder().decode(Hello.self, from: ch)
+        let pairing = h.pair == true && token != nil
+        guard pairing || h.pk == defaults.string(forKey: "phoneKey") else { return NSLog("eco: unknown phone %@", h.name) }
+        let e = P256.KeyAgreement.PrivateKey()
+        let sh = try JSONEncoder().encode(Hello(name: macName, pk: key.publicKey.derRepresentation.b64, e: e.publicKey.derRepresentation.b64))
+        try await c.frame(sh)
+        let cpk = try P256.KeyAgreement.PublicKey(derRepresentation: h.pk.unb64), ce = try P256.KeyAgreement.PublicKey(derRepresentation: h.e.unb64)
+        let ikm = try dh(e, ce) + dh(key, ce) + dh(e, cpk) + (pairing ? token! : Data())
+        let salt = Data(SHA256.hash(data: ch + sh))
+        let s = Session(c, tx: hkdf(ikm, salt, "s2c"), rx: hkdf(ikm, salt, "c2s"))
+        _ = try await s.recv() // decrypts only if the phone holds its key (and the pairing token)
+        if pairing {
+            defaults.set(h.pk, forKey: "phoneKey"); defaults.set(h.name, forKey: "phoneName")
+            phoneName = h.name; token = nil; pairURI = nil
+        }
+        try await s.send(["t": "info", "name": macName])
+        session = s; peer = h.name
+        defer { if session === s { session = nil; peer = nil; battery = nil } }
+        while true { try handle(try await s.recv()) }
+    }
+
+    func handle(_ m: [String: Any]) throws {
+        switch m["t"] as? String {
+        case "hb":
+            battery = m["bat"] as? Int; charging = m["chg"] as? Bool ?? false; signal = m["sig"] as? Int ?? 0
+            send(["t": "hb"])
+        case "ping": notify("Ping from \(peer ?? "phone")")
+        case "clip":
+            let pb = NSPasteboard.general
+            lastClip = m["text"] as? String ?? ""
+            pb.clearContents(); pb.setString(lastClip, forType: .string); clipCount = pb.changeCount
+        case "notif":
+            let key = m["key"] as? String ?? "", app = m["app"] as? String ?? ""
+            center.removeDeliveredNotifications(withIdentifiers: [key]) // chat apps update one notification per thread; re-post so each message banners
+            notify(m["title"] as? String ?? "", m["text"] as? String ?? "", sub: app, id: key, info: ["key": key, "pkg": m["pkg"] as? String ?? ""], category: m["reply"] as? Bool == true ? "reply" : "notif", sound: false)
+        case "unnotif": center.removeDeliveredNotifications(withIdentifiers: [m["key"] as? String ?? ""])
+        case "file": try receive(m)
+        case "call": callPhoto = NSImage(data: (m["photo"] as? String ?? "").unb64); call = m["name"] as? String
+        case "callend": call = nil
+        case "media": media = (m["title"] as? String ?? "", m["artist"] as? String ?? "", m["playing"] as? Bool ?? false)
+        case "open":
+            if let u = URL(string: m["url"] as? String ?? ""), ["http", "https"].contains(u.scheme) { NSWorkspace.shared.open(u) }
+        default: break
+        }
+    }
+
+    // Call audio stays on the phone: macOS refuses Bluetooth hands-free audio (SCO) for third-party apps, both directions (tested).
+    func callAction(_ act: String) { send(["t": "call", "act": act]); if act != "silence" { call = nil } }
+
+    /// Floating, non-activating glass panel in the top-right corner, like Continuity's call alert.
+    func showCall() {
+        let p = callPanel ?? NSPanel(contentRect: .zero, styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
+        (p.titlebarAppearsTransparent, p.titleVisibility, p.isMovableByWindowBackground, p.level, p.backgroundColor) = (true, .hidden, true, .floating, .clear)
+        p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].forEach { p.standardWindowButton($0)?.isHidden = true }
+        p.contentView = NSHostingView(rootView: CallView(eco: self))
+        p.setContentSize(p.contentView!.fittingSize)
+        if let f = NSScreen.main?.visibleFrame { p.setFrameTopLeftPoint(.init(x: f.maxX - p.frame.width - 12, y: f.maxY - 12)) }
+        p.orderFrontRegardless(); callPanel = p
+        let c = call; Task { try? await Task.sleep(for: .seconds(60)); if call == c { call = nil } } // safety net if no end event arrives
+    }
+
+    /// Sends the front tab of the last-used browser to the phone (asks once for Automation permission).
+    func openOnPhone() {
+        guard let id = browser?.bundleIdentifier, let s = browsers[id] else { return }
+        var err: NSDictionary?
+        if let url = NSAppleScript(source: "tell application id \"\(id)\" to return \(s)")?.executeAndReturnError(&err).stringValue { send(["t": "open", "url": url]) }
+    }
+
+    func send(_ m: [String: Any]) { Task { try? await session?.send(m) } }
+
+    func checkNotifications() { Task { notificationsOff = await center.notificationSettings().authorizationStatus != .authorized } }
+
+    func pollClipboard() {
+        let pb = NSPasteboard.general
+        if pb.changeCount != clipCount { clipCount = pb.changeCount; clipPending = true; return } // wait one tick: brief swaps never settle
+        guard clipPending else { return }
+        clipPending = false
+        // Skip passwords and transient writes; skip repeats (dictation apps like Wispr Flow paste via the clipboard, then restore the old item).
+        let skip = ["Concealed", "Transient", "AutoGenerated"].map { NSPasteboard.PasteboardType("org.nspasteboard.\($0)Type") }
+        if Set(pb.types ?? []).isDisjoint(with: skip), let s = pb.string(forType: .string), s != lastClip { lastClip = s; send(["t": "clip", "text": s]) }
+    }
+
+    /// Files travel as 1 MB base64 chunks: {t:file, name, off, last, data}.
+    func receive(_ m: [String: Any]) throws {
+        let name = m["name"] as? String ?? "file", auto = m["auto"] as? Bool == true
+        if m["off"] as? Int == 0 {
+            let u = freshURL(name, in: auto ? URL.picturesDirectory.appending(path: "Ecosystem") : .downloadsDirectory)
+            FileManager.default.createFile(atPath: u.path, contents: nil)
+            incoming[name] = (try FileHandle(forWritingTo: u), u)
+        }
+        guard let (h, u) = incoming[name] else { return }
+        try h.write(contentsOf: Data(base64Encoded: m["data"] as? String ?? "") ?? Data())
+        if m["last"] as? Bool == true {
+            try h.close(); incoming[name] = nil
+            let shot = auto && name.localizedCaseInsensitiveContains("screenshot")
+            if shot, let img = NSImage(contentsOf: u) { let pb = NSPasteboard.general; pb.clearContents(); pb.writeObjects([img]); clipCount = pb.changeCount }
+            notify(shot ? "New screenshot from \(peer ?? "phone")" : "Received \(u.lastPathComponent)", shot ? "Copied — paste anywhere" : "Click to show in Finder", info: ["path": u.path], sound: !auto)
+        }
+    }
+
+    func sendFiles() {
+        NSApp.activate()
+        let p = NSOpenPanel(); p.allowsMultipleSelection = true
+        guard p.runModal() == .OK else { return }
+        Task { for u in p.urls { try? await sendFile(u) } }
+    }
+
+    func sendFile(_ u: URL) async throws {
+        let h = try FileHandle(forReadingFrom: u); defer { try? h.close() }
+        var off = 0, d = Data()
+        repeat {
+            d = try h.read(upToCount: 1 << 20) ?? Data()
+            try await session?.send(["t": "file", "name": u.lastPathComponent, "off": off, "last": d.count < 1 << 20, "data": d.base64EncodedString()])
+            off += d.count
+        } while d.count == 1 << 20
+    }
+
+    func togglePair() {
+        guard pairURI == nil else { pairURI = nil; token = nil; return }
+        let t = Data((0..<16).map { _ in UInt8.random(in: .min ... .max) })
+        var u = URLComponents(string: "eco://pair")!
+        u.queryItems = [.init(name: "n", value: macName), .init(name: "k", value: key.publicKey.derRepresentation.b64), .init(name: "t", value: t.b64)]
+        token = t; pairURI = u.string
+    }
+
+    func forget() {
+        ["phoneKey", "phoneName"].forEach(defaults.removeObject)
+        phoneName = nil; session = nil; peer = nil
+    }
+
+    nonisolated func userNotificationCenter(_ c: UNUserNotificationCenter, willPresent n: UNNotification) async -> UNNotificationPresentationOptions { [.banner, .list, .sound] }
+
+    nonisolated func userNotificationCenter(_ c: UNUserNotificationCenter, didReceive r: UNNotificationResponse) async {
+        let info = r.notification.request.content.userInfo, text = (r as? UNTextInputNotificationResponse)?.userText
+        await MainActor.run {
+            if r.actionIdentifier == "mute" { send(["t": "mute", "pkg": info["pkg"] as? String ?? ""]) } // phone owns the muted list
+            else if let text { send(["t": "reply", "key": info["key"] as? String ?? "", "text": text]) }
+            else if let p = info["path"] as? String { NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: p)]) }
+        }
+    }
+}
+
+final class Session {
+    let c: NetworkConnection<TCP>, tx: SymmetricKey, rx: SymmetricKey
+    var nt: UInt64 = 0, nr: UInt64 = 0
+    init(_ c: NetworkConnection<TCP>, tx: SymmetricKey, rx: SymmetricKey) { (self.c, self.tx, self.rx) = (c, tx, rx) }
+
+    func send(_ m: [String: Any]) async throws {
+        let b = try AES.GCM.seal(JSONSerialization.data(withJSONObject: m), using: tx, nonce: nonce(nt)); nt += 1
+        try await c.frame(b.ciphertext + b.tag)
+    }
+
+    func recv() async throws -> [String: Any] {
+        let d = try await c.frame(); defer { nr += 1 }
+        let m = try AES.GCM.open(.init(nonce: nonce(nr), ciphertext: d.dropLast(16), tag: d.suffix(16)), using: rx)
+        return try JSONSerialization.jsonObject(with: m) as? [String: Any] ?? [:]
+    }
+}
+
+extension NetworkConnection where ApplicationProtocol == TCP {
+    func frame() async throws -> Data {
+        let n = try await receive(exactly: 4).content.reduce(0) { $0 << 8 | Int($1) }
+        guard (1...1 << 26).contains(n) else { throw URLError(.cannotParseResponse) }
+        return try await receive(exactly: n).content
+    }
+    func frame(_ d: Data) async throws { try await send(withUnsafeBytes(of: UInt32(d.count).bigEndian) { Data($0) } + d) }
+}
+
+extension Data {
+    var b64: String { base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "") }
+}
+
+extension String {
+    var unb64: Data {
+        let s = replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        return Data(base64Encoded: s + String(repeating: "=", count: (4 - s.count % 4) % 4)) ?? Data()
+    }
+}
+
+func loadKey() -> P256.KeyAgreement.PrivateKey {
+    if let d = defaults.data(forKey: "key"), let k = try? P256.KeyAgreement.PrivateKey(rawRepresentation: d) { return k }
+    let k = P256.KeyAgreement.PrivateKey(); defaults.set(k.rawRepresentation, forKey: "key"); return k
+}
+
+func dh(_ a: P256.KeyAgreement.PrivateKey, _ b: P256.KeyAgreement.PublicKey) throws -> Data {
+    try a.sharedSecretFromKeyAgreement(with: b).withUnsafeBytes { Data($0) }
+}
+
+func hkdf(_ ikm: Data, _ salt: Data, _ info: String) -> SymmetricKey {
+    HKDF<SHA256>.deriveKey(inputKeyMaterial: .init(data: ikm), salt: salt, info: Data(info.utf8), outputByteCount: 32)
+}
+
+func nonce(_ n: UInt64) -> AES.GCM.Nonce { try! .init(data: Data(count: 4) + withUnsafeBytes(of: n.bigEndian) { Data($0) }) }
+
+let browsers = ["com.apple.Safari": "URL of front document"].merging(
+    ["com.google.Chrome", "com.brave.Browser", "company.thebrowser.Browser", "com.microsoft.edgemac"].map { ($0, "URL of active tab of front window") }) { a, _ in a }
+
+/// <dir>/<name>, numbered if taken. lastPathComponent blocks path traversal.
+func freshURL(_ name: String, in dir: URL) -> URL {
+    let n = (name as NSString).lastPathComponent as NSString
+    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    var u = dir.appending(path: n as String), i = 1
+    while FileManager.default.fileExists(atPath: u.path) { i += 1; u = dir.appending(path: "\(n.deletingPathExtension) \(i)" + (n.pathExtension.isEmpty ? "" : ".\(n.pathExtension)")) }
+    return u
+}
+
+func notify(_ title: String, _ body: String = "", sub: String = "", id: String = UUID().uuidString, info: [String: Any] = [:], category: String = "", sound: Bool = true) {
+    let c = UNMutableNotificationContent()
+    (c.title, c.subtitle, c.body, c.userInfo, c.categoryIdentifier) = (title, sub, body, info, category)
+    if sound { c.sound = .default }
+    center.add(.init(identifier: id, content: c, trigger: nil)) { if let e = $0 { NSLog("eco: notify failed %@", "\(e)") } }
+}
+
+func qr(_ s: String) -> NSImage {
+    let f = CIFilter.qrCodeGenerator(); f.message = Data(s.utf8)
+    let r = NSCIImageRep(ciImage: f.outputImage!.transformed(by: .init(scaleX: 10, y: 10)))
+    let i = NSImage(size: r.size); i.addRepresentation(r); return i
+}

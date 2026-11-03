@@ -1,0 +1,137 @@
+import SwiftUI
+
+@main struct EcoApp: App {
+    @State private var eco = Eco()
+
+    var body: some Scene {
+        MenuBarExtra {
+            Panel(eco: eco)
+        } label: {
+            Image(systemName: eco.peer == nil ? "iphone.slash" : "iphone.radiowaves.left.and.right")
+        }
+        .menuBarExtraStyle(.window)
+    }
+}
+
+struct CallView: View {
+    let eco: Eco
+    @State private var hover = false
+
+    var body: some View {
+        let name = eco.call ?? ""
+        // Mirrors macOS's Continuity call banner: avatar, name, "Mobile", red Decline + green Accept.
+        HStack(spacing: 12) {
+            Group {
+                if let p = eco.callPhoto { Image(nsImage: p).resizable().scaledToFill() }
+                else if name.first?.isLetter == true { Text(name.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined()).font(.headline) }
+                else { Image(systemName: "person.fill").font(.title3) }
+            }
+            .foregroundStyle(.white).frame(width: 44, height: 44).background(.gray.gradient).clipShape(.circle)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(name).font(.headline).lineLimit(1)
+                Text("Mobile · \(eco.peer ?? "phone")").font(.subheadline).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 12)
+            Button("Silence", systemImage: "bell.slash.fill") { eco.callAction("silence") }.buttonStyle(.borderless).foregroundStyle(.secondary).help("Silence")
+            ForEach([("Decline", "phone.down.fill", Color.red), ("Accept", "phone.fill", .green)], id: \.0) { title, icon, tint in
+                Button(title, systemImage: icon) { eco.callAction(title == "Accept" ? "answer" : "decline") }
+                    .buttonStyle(.glassProminent).tint(tint).buttonBorderShape(.circle).controlSize(.extraLarge).help(title)
+            }
+        }
+        .labelStyle(.iconOnly).padding(12).frame(width: 360).glassEffect(in: .rect(cornerRadius: 22))
+        .overlay(alignment: .topLeading) { // macOS-style close button, shown on hover
+            if hover { Button { eco.call = nil } label: { Image(systemName: "xmark").font(.caption2.bold()).frame(width: 18, height: 18) }
+                .buttonStyle(.glass).buttonBorderShape(.circle).offset(x: -6, y: -6).help("Dismiss") }
+        }
+        .onHover { hover = $0 }
+    }
+}
+
+struct Panel: View {
+    let eco: Eco
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Text("Ecosystem").font(.headline)
+                Spacer()
+                Circle().fill(eco.peer == nil ? Color.secondary : .green).frame(width: 7, height: 7)
+                Text(eco.peer == nil ? "Offline" : "Connected").font(.caption).foregroundStyle(.secondary)
+            }
+
+            if let uri = eco.pairURI {
+                VStack(spacing: 10) {
+                    Image(nsImage: qr(uri)).interpolation(.none).resizable().frame(width: 200, height: 200)
+                        .padding(10).background(.white, in: .rect(cornerRadius: 14))
+                    Text("Scan with Ecosystem on your phone").font(.callout).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity)
+            } else if let phone = eco.phoneName {
+                HStack(spacing: 12) {
+                    Image(systemName: "iphone.gen3").font(.title).frame(width: 36)
+                        .foregroundStyle(eco.peer == nil ? .secondary : .primary)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(phone).fontWeight(.medium)
+                        Group {
+                            if let b = eco.battery {
+                                HStack(spacing: 6) {
+                                    Image(systemName: eco.charging ? "battery.100percent.bolt" : "battery.\(min(100, (b + 12) / 25 * 25))percent")
+                                    Text("\(b)%")
+                                    Image(systemName: "cellularbars", variableValue: Double(eco.signal) / 4)
+                                }
+                            } else {
+                                Text(eco.peer == nil ? "Waiting for phone…" : "Connected over Wi-Fi")
+                            }
+                        }
+                        .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                if !eco.media.title.isEmpty {
+                    HStack(spacing: 10) {
+                        Image(systemName: "music.note").foregroundStyle(.secondary).frame(width: 36)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(eco.media.title).lineLimit(1)
+                            Text(eco.media.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                        Spacer()
+                        ForEach([("prev", "backward.fill"), (eco.media.playing ? "pause" : "play", eco.media.playing ? "pause.fill" : "play.fill"), ("next", "forward.fill")], id: \.0) { cmd, icon in
+                            Button { eco.send(["t": "media", "cmd": cmd]) } label: { Image(systemName: icon) }.buttonStyle(.borderless).help(cmd.capitalized)
+                        }
+                    }
+                }
+                HStack {
+                    Button("Ring", systemImage: "bell.and.waves.left.and.right") { eco.send(["t": "ring"]) }
+                    Button("Send File", systemImage: "paperplane") { eco.sendFiles() }
+                    Button("Open Tab", systemImage: "safari") { eco.openOnPhone() }.disabled(eco.browser == nil)
+                        .help(eco.browser.map { "Open the current \($0.localizedName ?? "browser") tab on your phone" } ?? "Use a browser first")
+                }
+                .buttonStyle(.glass).disabled(eco.peer == nil)
+            } else {
+                ContentUnavailableView("No phone paired", systemImage: "iphone.gen3",
+                                       description: Text("Pair your Android phone to share clipboard, files and more."))
+            }
+
+            if eco.notificationsOff {
+                HStack {
+                    Label("Mac notifications are off", systemImage: "bell.slash").font(.callout).foregroundStyle(.orange)
+                    Spacer()
+                    Button("Turn On") { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=dev.animesh.eco")!) }
+                        .buttonStyle(.glass)
+                }
+            }
+
+            Divider()
+            HStack {
+                Button(eco.pairURI == nil ? "Pair Phone…" : "Cancel") { eco.togglePair() }.buttonStyle(.glassProminent)
+                if eco.phoneName != nil && eco.pairURI == nil {
+                    Button("Forget", role: .destructive) { eco.forget() }.buttonStyle(.glass)
+                }
+                Spacer()
+                Button("Quit") { NSApp.terminate(nil) }.buttonStyle(.glass).keyboardShortcut("q")
+            }
+        }
+        .padding(16)
+        .frame(width: 320)
+        .onAppear(perform: eco.checkNotifications)
+    }
+}
