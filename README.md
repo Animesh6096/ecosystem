@@ -26,7 +26,10 @@ Interop test (Kotlin client vs running Mac app): launch `Ecosystem.app/Contents/
 - Messages:
   - `info {name}` — first message each way.
   - `hb {bat, chg, sig}` — phone every 20 s with battery/charging/signal; Mac echoes `hb`.
-  - `ping` (phone → Mac), `ring` (Mac → phone, alarm until app opened or 30 s).
+  - `ping` (phone → Mac), `ring` / `stopring` (Mac → phone, alarm until stopped, app opened or 30 s), `ringend` (phone → Mac).
+  - `clipimg {data}` — clipboard image (PNG), both ways.
+  - `capture {mode: photo|scan}` (Mac → phone) — opens camera / document scanner; result returns as `file {…, clip: true}` and lands on the Mac clipboard.
+  - `mute {pkg}` (Mac → phone) — adds an app to the phone's "Notifications on Mac" off-list.
   - `clip {text}` — both ways. Mac sends on every copy (skips `org.nspasteboard.ConcealedType`); phone sends on tap/share.
   - `notif {key, app, title, text, reply}`, `unnotif {key}` (phone → Mac), `reply {key, text}` (Mac → phone).
   - `file {name, off, last, data[, auto]}` — 1 MB base64 chunks; saved to Downloads on either side. `auto` (phone photo sync) → Mac `~/Pictures/Ecosystem`; screenshots also go on the Mac clipboard.

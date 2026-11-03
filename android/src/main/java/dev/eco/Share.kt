@@ -26,6 +26,17 @@ import android.provider.OpenableColumns
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
+import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /** Mirrors notifications, relays incoming calls (via the dialer's own call notification) and media sessions. */
 class Notifs : NotificationListenerService() {
@@ -122,6 +133,27 @@ class Notifs : NotificationListenerService() {
     fun control(cmd: String) = media?.transportControls?.run { when (cmd) { "play" -> play(); "pause" -> pause(); "next" -> skipToNext(); "prev" -> skipToPrevious() } }
 }
 
+/** Opened from the Mac: phone camera or Google's document scanner; the result goes to the Mac clipboard. */
+class Capture : ComponentActivity() {
+    private val file by lazy { File(cacheDir, "capture.jpg") }
+    private val stamp get() = SimpleDateFormat("yyyy-MM-dd HH.mm.ss", Locale.US).format(Date())
+    private val photo = registerForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) send(Uri.fromFile(file), "Photo $stamp.jpg"); finish() }
+    private val scan = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
+        GmsDocumentScanningResult.fromActivityResultIntent(r.data)?.pdf?.uri?.let { send(it, "Scan $stamp.pdf") }; finish()
+    }
+
+    override fun onCreate(b: Bundle?) {
+        super.onCreate(b)
+        if (b != null) return
+        if (intent.getStringExtra("mode") == "scan") GmsDocumentScanning.getClient(GmsDocumentScannerOptions.Builder()
+                .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_PDF).setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL).build())
+            .getStartScanIntent(this).addOnSuccessListener { scan.launch(IntentSenderRequest.Builder(it).build()) }.addOnFailureListener { finish() }
+        else photo.launch(FileProvider.getUriForFile(this, "$packageName.files", file))
+    }
+
+    private fun send(u: Uri, name: String) = Eco.sendFile(name, contentResolver.openInputStream(u)!!, clip = true)
+}
+
 /** Invisible activity: sends shared links/text/files, or (action CLIP) the clipboard once it has window focus. */
 class Share : Activity() {
     companion object { const val CLIP = "dev.eco.CLIP" }
@@ -139,7 +171,9 @@ class Share : Activity() {
 
     override fun onWindowFocusChanged(focus: Boolean) {
         if (!focus || intent.action != CLIP) return
-        getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(this)?.let { clip("$it") }
+        val item = getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)
+        val img = item?.uri?.takeIf { contentResolver.getType(it)?.startsWith("image/") == true }?.let { runCatching { contentResolver.openInputStream(it)?.readBytes() }.getOrNull() }
+        if (img != null) Eco.send(msg("clipimg", "data" to img.b64())) else item?.coerceToText(this)?.let { clip("$it") }
         done("Clipboard sent to Mac")
     }
 

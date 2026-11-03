@@ -7,10 +7,26 @@ import SwiftUI
         MenuBarExtra {
             Panel(eco: eco)
         } label: {
-            Image(systemName: eco.peer == nil ? "iphone.slash" : "iphone.radiowaves.left.and.right")
+            Image(nsImage: menuIcon(on: eco.peer != nil))
         }
         .menuBarExtraStyle(.window)
     }
+}
+
+/// The app glyph (icon.svg / ic_devices.xml, 24-unit grid) as an 18pt template image; dimmed when the phone is offline.
+func menuIcon(on: Bool) -> NSImage {
+    let i = NSImage(size: .init(width: 18, height: 18), flipped: true) { _ in
+        let t = NSAffineTransform(); t.scale(by: 0.75); t.translateX(by: 1, yBy: -0.5); t.concat()
+        NSColor.black.withAlphaComponent(on ? 1 : 0.4).set()
+        let p = NSBezierPath(); (p.lineWidth, p.lineCapStyle, p.lineJoinStyle) = (2, .round, .round)
+        p.move(to: .init(x: 16, y: 7.5))
+        for (a, b) in [((16, 4), (14, 4)), ((2, 4), (2, 6)), ((2, 14), (4, 14))] { p.appendArc(from: .init(x: a.0, y: a.1), to: .init(x: b.0, y: b.1), radius: 2) }
+        p.line(to: .init(x: 11.5, y: 14)); p.move(to: .init(x: 1, y: 17.5)); p.line(to: .init(x: 11.5, y: 17.5)); p.stroke()
+        NSBezierPath(roundedRect: .init(x: 13, y: 9, width: 8, height: 12), xRadius: 2, yRadius: 2).fill()
+        return true
+    }
+    i.isTemplate = true
+    return i
 }
 
 struct CallView: View {
@@ -100,8 +116,16 @@ struct Panel: View {
                     }
                 }
                 HStack {
-                    Button("Ring", systemImage: "bell.and.waves.left.and.right") { eco.send(["t": "ring"]) }
-                    Button("Send File", systemImage: "paperplane") { eco.sendFiles() }
+                    Button(eco.ringing ? "Stop" : "Ring", systemImage: eco.ringing ? "bell.slash.fill" : "bell.and.waves.left.and.right") {
+                        eco.send(["t": eco.ringing ? "stopring" : "ring"]); eco.ringing.toggle()
+                    }
+                    .tint(eco.ringing ? .red : nil)
+                    Button("Send File", systemImage: "paperplane") { eco.sendFiles() }.help("Or drop files on the menu bar icon")
+                    Menu("Camera", systemImage: "camera") {
+                        Button("Take Photo", systemImage: "camera") { eco.send(["t": "capture", "mode": "photo"]) }
+                        Button("Scan Document", systemImage: "doc.viewfinder") { eco.send(["t": "capture", "mode": "scan"]) }
+                    }
+                    .help("Use your phone's camera; the result lands on this Mac's clipboard")
                     Button("Open Tab", systemImage: "safari") { eco.openOnPhone() }.disabled(eco.browser == nil)
                         .help(eco.browser.map { "Open the current \($0.localizedName ?? "browser") tab on your phone" } ?? "Use a browser first")
                 }

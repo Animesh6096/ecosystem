@@ -55,15 +55,15 @@ object Eco {
     var notifs: Notifs? = null
     var ringtone: Ringtone? = null
     fun send(m: JSONObject) = scope.launch { runCatching { link?.send(m) } }
-    fun stopRing() { ringtone?.stop(); ringtone = null }
+    fun stopRing() { if (ringtone != null) send(msg("ringend")); ringtone?.stop(); ringtone = null } // tells the Mac to flip Stop back to Ring
 
     /** Files travel as 1 MB base64 chunks: {t:file, name, off, last, data}. */
-    fun sendFile(name: String, input: InputStream, auto: Boolean = false) = scope.launch {
+    fun sendFile(name: String, input: InputStream, auto: Boolean = false, clip: Boolean = false) = scope.launch {
         runCatching { input.use { s ->
             val buf = ByteArray(1 shl 20); var off = 0L; var n: Int
             do {
                 n = s.readNBytes(buf, 0, buf.size)
-                link!!.send(msg("file", "name" to name, "off" to off, "last" to (n < buf.size), "auto" to auto, "data" to Base64.getEncoder().encodeToString(buf.copyOf(n))))
+                link!!.send(msg("file", "name" to name, "off" to off, "last" to (n < buf.size), "auto" to auto, "clip" to clip, "data" to Base64.getEncoder().encodeToString(buf.copyOf(n))))
                 off += n
             } while (n == buf.size)
         } }.onFailure { android.util.Log.w("eco", "sendFile $name", it) }
@@ -160,7 +160,14 @@ class EcoService : Service() {
     private fun handle(m: JSONObject) {
         when (m.optString("t")) {
             "clip" -> { quietUntil = System.currentTimeMillis() + 2000; getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Mac", m.getString("text"))) }
+            "clipimg" -> {
+                val f = java.io.File(cacheDir, "clip.png").apply { writeBytes(m.getString("data").unb64()) }
+                quietUntil = System.currentTimeMillis() + 2000
+                getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newUri(contentResolver, "Mac image", androidx.core.content.FileProvider.getUriForFile(this, "$packageName.files", f)))
+            }
+            "capture" -> startActivity(Intent(this, Capture::class.java).putExtra("mode", m.getString("mode")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             "ring" -> ring()
+            "stopring" -> { Eco.stopRing(); nm.cancel(3) }
             "reply" -> Eco.notifs?.reply(m.getString("key"), m.getString("text"))
             "file" -> receive(m)
             "mute" -> prefs.edit().putStringSet("muted", prefs.getStringSet("muted", setOf())!! + m.getString("pkg")).apply()
