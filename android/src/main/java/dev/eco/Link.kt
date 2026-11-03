@@ -33,7 +33,7 @@ fun hkdf(ikm: ByteArray, salt: ByteArray, info: String) = SecretKeySpec(hmac(hma
 fun ecKey(): KeyPair = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
 
 class Link(host: String, port: Int, me: KeyPair, name: String, macPk: String, token: ByteArray?) : Closeable {
-    private val s = Socket().apply { connect(InetSocketAddress(host, port), 5000); tcpNoDelay = true; soTimeout = 60_000 }
+    private val s = Socket().apply { connect(InetSocketAddress(host, port), 5000); tcpNoDelay = true; soTimeout = 45_000 }
     private val i = DataInputStream(s.getInputStream().buffered())
     private val o = DataOutputStream(s.getOutputStream().buffered())
     private val tx: SecretKeySpec

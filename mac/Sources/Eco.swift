@@ -45,7 +45,12 @@ struct Hello: Codable { var name, pk, e: String; var pair: Bool? }
                                           .init(identifier: "notif", actions: [mute], intentIdentifiers: [])])
         if Bundle.main.bundlePath.hasPrefix("/Applications"), SMAppService.mainApp.status != .enabled { try? SMAppService.mainApp.register() }
         if CommandLine.arguments.contains("--pair") { togglePair(); print(pairURI!); fflush(stdout) }
-        Task { try? await NetworkListener(for: .bonjour(name: macName, type: "_eco._tcp")) { TCP() }.run { c in do { try await self.serve(c) } catch { NSLog("eco: %@", "\(error)") } } }
+        Task { // listener can die on sleep/network changes; bring it back
+            while true {
+                try? await NetworkListener(for: .bonjour(name: macName, type: "_eco._tcp")) { TCP() }.run { c in do { try await self.serve(c) } catch { NSLog("eco: %@", "\(error)") } }
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
         Task { while true { try? await Task.sleep(for: .milliseconds(500)); pollClipboard() } }
         Task { try? await Task.sleep(for: .seconds(1)); installDrop() } // status item window exists after launch
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { n in
@@ -73,7 +78,7 @@ struct Hello: Codable { var name, pk, e: String; var pair: Bool? }
         try await s.send(["t": "info", "name": macName])
         session = s; peer = h.name
         defer { if session === s { session = nil; peer = nil; battery = nil } }
-        while true { try handle(try await s.recv()) }
+        while true { try handle(try await within(50) { try await s.recv() }) } // phone heartbeats every 20 s; silence = gone
     }
 
     func handle(_ m: [String: Any]) throws {
@@ -256,6 +261,16 @@ extension String {
     var unb64: Data {
         let s = replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
         return Data(base64Encoded: s + String(repeating: "=", count: (4 - s.count % 4) % 4)) ?? Data()
+    }
+}
+
+/// Runs `op`, throwing (and cancelling it) after `s` seconds.
+func within<T>(_ s: Double, _ op: @escaping () async throws -> T) async throws -> T {
+    try await withThrowingTaskGroup(of: T.self) { g in
+        g.addTask(operation: op)
+        g.addTask { try await Task.sleep(for: .seconds(s)); throw URLError(.timedOut) }
+        defer { g.cancelAll() }
+        return try await g.next()!
     }
 }
 

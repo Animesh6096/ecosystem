@@ -48,7 +48,10 @@
         </service>
         <service android:name=".EcoService" android:foregroundServiceType="connectedDevice" android:exported="false" />
         <receiver android:name=".Boot" android:exported="true">
-            <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /></intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" /> <!-- restart after app updates -->
+            </intent-filter>
         </receiver>
     </application>
 </manifest>

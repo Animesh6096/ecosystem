@@ -92,6 +92,10 @@ class EcoService : Service() {
 
     override fun onCreate() {
         super.onCreate(); contentResolver.registerContentObserver(Images.Media.EXTERNAL_CONTENT_URI, true, photos); syncPhotos()
+        // Wi-Fi back → retry now instead of waiting out the backoff
+        getSystemService(android.net.ConnectivityManager::class.java).registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(n: android.net.Network) { if (Eco.link == null) startEco() }
+        })
         if (checkSelfPermission(android.Manifest.permission.READ_LOGS) == android.content.pm.PackageManager.PERMISSION_GRANTED) watchClipboard()
     }
 
