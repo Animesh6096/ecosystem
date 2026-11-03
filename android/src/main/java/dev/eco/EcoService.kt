@@ -54,6 +54,14 @@ object Eco {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile var link: Link? = null
     var notifs: Notifs? = null
+    private var app: Context? = null
+    val history = MutableStateFlow(listOf<String>()) // "↑ name · time" newest first, persisted
+
+    fun init(c: Context) { if (app == null) { app = c.applicationContext; history.value = c.prefs.getString("history", "")!!.split("\n").filter { it.isNotEmpty() } } }
+    fun log(entry: String) {
+        history.value = (listOf("$entry · " + java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date())) + history.value).take(30)
+        app?.prefs?.edit()?.putString("history", history.value.joinToString("\n"))?.apply()
+    }
     var ringtone: Ringtone? = null
     fun send(m: JSONObject) = scope.launch { runCatching { link?.send(m) } }
     fun stopRing() { if (ringtone != null) send(msg("ringend")); ringtone?.stop(); ringtone = null } // tells the Mac to flip Stop back to Ring
@@ -67,6 +75,7 @@ object Eco {
                 link!!.send(msg("file", "name" to name, "off" to off, "last" to (n < buf.size), "auto" to auto, "clip" to clip, "data" to Base64.getEncoder().encodeToString(buf.copyOf(n))))
                 off += n
             } while (n == buf.size)
+            log("↑ $name")
         } }.onFailure { android.util.Log.w("eco", "sendFile $name", it) }
     }
 }
@@ -92,7 +101,7 @@ class EcoService : Service() {
     @Volatile private var quietUntil = 0L
 
     override fun onCreate() {
-        super.onCreate(); contentResolver.registerContentObserver(Images.Media.EXTERNAL_CONTENT_URI, true, photos); syncPhotos()
+        super.onCreate(); Eco.init(this); contentResolver.registerContentObserver(Images.Media.EXTERNAL_CONTENT_URI, true, photos); syncPhotos()
         // Wi-Fi back → retry now instead of waiting out the backoff
         getSystemService(android.net.ConnectivityManager::class.java).registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
             override fun onAvailable(n: android.net.Network) { if (Eco.link == null) startEco() }
@@ -199,7 +208,7 @@ class EcoService : Service() {
         val (uri, out) = incoming[name] ?: return
         out.write(Base64.getDecoder().decode(m.getString("data")))
         if (m.getBoolean("last")) {
-            out.close(); incoming.remove(name)
+            out.close(); incoming.remove(name); Eco.log("↓ $name")
             contentResolver.update(uri, ContentValues().apply { put(Downloads.IS_PENDING, 0) }, null, null)
             nm.notify(name.hashCode(), note("alerts", "Received $name", "From $mac · Tap to open",
                 Intent(Intent.ACTION_VIEW).setDataAndType(uri, contentResolver.getType(uri)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)))

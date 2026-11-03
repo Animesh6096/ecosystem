@@ -25,7 +25,8 @@ Interop test (Kotlin client vs running Mac app): launch `Ecosystem.app/Contents/
   The first encrypted message from each side proves key possession; Mac only trusts the phone key stored at pairing.
 - Messages:
   - `info {name}` — first message each way.
-  - `hb {bat, chg, sig}` — phone every 20 s with battery/charging/signal; Mac echoes `hb`.
+  - `hb {bat, chg, sig}` — phone every 20 s with battery/charging/signal; Mac replies `hb {bat, chg, free, total}` (Mac battery, free/total disk GB). Mac's `info` also carries `os`.
+  - `lock` (phone → Mac) — sleeps the display.
   - `ping` (phone → Mac), `ring` / `stopring` (Mac → phone, alarm until stopped, app opened or 30 s), `ringend` (phone → Mac).
   - `clipimg {data}` — clipboard image (PNG), both ways.
   - `capture {mode: photo|scan}` (Mac → phone) — opens camera / document scanner; result returns as `file {…, clip: true}` and lands on the Mac clipboard.

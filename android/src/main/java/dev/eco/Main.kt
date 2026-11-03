@@ -12,23 +12,19 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.provider.OpenableColumns
 import android.provider.Settings
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.*
-import androidx.compose.ui.graphics.Path
-import kotlin.math.PI
-import kotlin.math.sin
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import kotlin.math.roundToInt
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -42,23 +38,28 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.rounded.List
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -68,33 +69,58 @@ import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 
-// Apple system colors + brand gradient (same as the app icon).
-val Blue = Color(0xFF0A84FF); val Green = Color(0xFF30C759); val Orange = Color(0xFFFF9500); val Red = Color(0xFFFF3B30)
-val Teal = Color(0xFF30B0C7); val Purple = Color(0xFFAF52DE); val Indigo = Color(0xFF5856D6)
-val Brand = Brush.linearGradient(listOf(Color(0xFF3B82F6), Color(0xFF14B8A6)))
+val Blue = Color(0xFF3B82F6); val Green = Color(0xFF22C55E); val Amber = Color(0xFFF59E0B); val Red = Color(0xFFEF4444)
+val Teal = Color(0xFF2DD4BF); val Purple = Color(0xFFA78BFA); val Pink = Color(0xFFF472B6)
 
-/** Material path string → white-filled icon (keeps us off the large icons library). */
-fun vec(d: String) = ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
-    .addPath(PathParser().parsePathString(d).toNodes(), fill = SolidColor(Color.White)).build()
-val ClipIcon = vec("M16,1H4c-1.1,0 -2,0.9 -2,2v14h2V3h12V1zM19,5H8c-1.1,0 -2,0.9 -2,2v14c0,1.1 0.9,2 2,2h11c1.1,0 2,-0.9 2,-2V7c0,-1.1 -0.9,-2 -2,-2zM19,21H8V7h11v14z")
-val PhotoIcon = vec("M21,19V5c0,-1.1 -0.9,-2 -2,-2H5c-1.1,0 -2,0.9 -2,2v14c0,1.1 0.9,2 2,2h14c1.1,0 2,-0.9 2,-2zM8.5,13.5l2.5,3.01L14.5,12l4.5,6H5l3.5,-4.5z")
-val BatteryIcon = vec("M15.67,4H14V2h-4v2H8.33C7.6,4 7,4.6 7,5.33v15.33C7,21.4 7.6,22 8.33,22h7.33c0.74,0 1.34,-0.6 1.34,-1.33V5.33C17,4.6 16.4,4 15.67,4z")
-val DiskIcon = vec("M19,3H5c-1.11,0 -2,0.9 -2,2v14c0,1.1 0.89,2 2,2h14c1.1,0 2,-0.9 2,-2V5c0,-1.1 -0.9,-2 -2,-2zM12,18c-1.66,0 -3,-1.34 -3,-3s1.34,-3 3,-3 3,1.34 3,3 -1.34,3 -3,3zM15,9H5V5h10v4z")
+/** Lucide-style outline icon from SVG path strings (24 grid, 2px stroke). Keeps us off the big icons library. */
+fun lucide(vararg d: String) = ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
+    d.forEach { addPath(PathParser().parsePathString(it).toNodes(), stroke = SolidColor(Color.White), strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) }
+}.build()
+val IcCopy = lucide("M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2z", "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2")
+val IcSend = lucide("M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z", "M21.854 2.147l-10.94 10.939")
+val IcBell = lucide("M10.268 21a2 2 0 0 0 3.464 0", "M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326")
+val IcLock = lucide("M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z", "M7 11V7a5 5 0 0 1 10 0v4")
+val IcPhone = lucide("M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z", "M12 18h.01")
+val IcHistory = lucide("M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8", "M3 3v5h5", "M12 7v5l4 2")
+val IcBattery = lucide("M4 7h12a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z", "M22 11v2", "M6 11v2", "M10 11v2", "M14 11v2")
+val IcDrive = lucide("M22 12H2", "M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z", "M6 16h.01", "M10 16h.01")
+val IcSliders = lucide("M21 4h-7", "M10 4H3", "M21 12h-9", "M8 12H3", "M21 20h-5", "M12 20H3", "M14 2v4", "M8 10v4", "M16 18v4")
+val IcGrid = lucide("M4 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z", "M15 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z",
+    "M15 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1z", "M4 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1z")
+val IcSwap = lucide("M8 3L4 7l4 4", "M4 7h16", "M16 21l4-4-4-4", "M20 17H4")
+val IcMonitor = lucide("M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z", "M8 21h8", "M12 17v4")
+val IcArrowUpRight = lucide("M7 7h10v10", "M7 17L17 7")
+val IcChevron = lucide("M9 18l6-6-6-6")
+val IcBack = lucide("M15 18l-6-6 6-6")
+val IcCamera = lucide("M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z", "M12 16a3 3 0 1 0 0-6 3 3 0 0 0 0 6z")
+val IcList = lucide("M3 12h.01", "M3 18h.01", "M3 6h.01", "M8 12h13", "M8 18h13", "M8 6h13")
 
-@Composable fun EcoTheme(content: @Composable () -> Unit) = MaterialTheme(
-    if (isSystemInDarkTheme()) darkColorScheme(primary = Blue, background = Color.Black, surface = Color(0xFF1C1C1E), onSurfaceVariant = Color(0xFF8E8E93), outlineVariant = Color(0xFF38383A))
-    else lightColorScheme(primary = Blue, background = Color(0xFFF2F2F7), surface = Color.White, onSurfaceVariant = Color(0xFF6C6C70), outlineVariant = Color(0xFFD1D1D6)),
+@Composable fun EcoTheme(dark: Boolean, content: @Composable () -> Unit) = MaterialTheme(
+    if (dark) darkColorScheme(primary = Blue, background = Color.Black, surface = Color(0xFF121214), surfaceContainer = Color(0xFF121214),
+        surfaceContainerHighest = Color(0xFF1C1C1F), onSurfaceVariant = Color(0xFF8E8E93), outlineVariant = Color(0xFF232327))
+    else lightColorScheme(primary = Blue, background = Color(0xFFF3F4F6), surface = Color.White, surfaceContainer = Color.White, onSurfaceVariant = Color(0xFF6B7280), outlineVariant = Color(0xFFE5E7EB)),
     content = content)
 
 class Main : ComponentActivity() {
     private var resumes by mutableIntStateOf(0)
+    private var tab by mutableStateOf("Home") // outside key(resumes) so returning from a permission screen keeps the tab
+    private var apps by mutableStateOf(false)
+    private var theme by mutableStateOf("System")
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        enableEdgeToEdge()
+        enableEdgeToEdge(); Eco.init(this)
         // Recents re-deliver the old eco://pair link; only honour a fresh one.
         intent.takeIf { b == null && it.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0 }?.data?.let(::pair) ?: startEco()
-        setContent { EcoTheme { key(resumes) { Screen() } } }
+        theme = prefs.getString("theme", "System")!!
+        setContent {
+            val dark = when (theme) { "Dark" -> true; "Light" -> false; else -> isSystemInDarkTheme() }
+            LaunchedEffect(dark) { // status bar icons follow the chosen appearance
+                val t = android.graphics.Color.TRANSPARENT
+                enableEdgeToEdge(if (dark) SystemBarStyle.dark(t) else SystemBarStyle.light(t, t), if (dark) SystemBarStyle.dark(t) else SystemBarStyle.light(t, t))
+            }
+            EcoTheme(dark) { key(resumes) { Screen() } }
+        }
     }
 
     override fun onResume() { super.onResume(); resumes++; Eco.stopRing(); nm.cancel(3) }
@@ -108,92 +134,138 @@ class Main : ComponentActivity() {
     private fun scan() = GmsBarcodeScanning.getClient(this, GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build())
         .startScan().addOnSuccessListener { it.rawValue?.toUri()?.takeIf { u -> u.scheme == "eco" }?.let(::pair) }
 
-    private fun unpair() { prefs.edit().clear().apply(); Eco.link?.close(); stopService(Intent(this, EcoService::class.java)); Eco.state.value = State() }
+    private fun unpair() { prefs.edit().remove("mac").remove("pk").remove("token").apply(); Eco.link?.close(); stopService(Intent(this, EcoService::class.java)); Eco.state.value = State() }
     private fun granted(p: String) = checkSelfPermission(p) == PERMISSION_GRANTED
     private fun open(action: String, extra: Pair<String, String>? = null) =
         startActivity(Intent(action, "package:$packageName".toUri().takeIf { extra == null }).apply { extra?.let { putExtra(it.first, it.second) } })
-
-    @Composable private fun Screen() {
-        var page by remember { mutableStateOf("home") }
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            when (page) {
-                "settings" -> Settings({ page = "home" }) { page = "apps" }
-                "apps" -> Apps { page = "settings" }
-                else -> Home { page = "settings" }
-            }
-        }
-    }
-
+    private fun sendClipboard() = startActivity(Intent(this, Share::class.java).setAction(Share.CLIP))
     private val pick = registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
         uris.forEach { u -> runCatching { Eco.sendFile(contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> c.moveToFirst(); c.getString(0) } ?: "file", contentResolver.openInputStream(u)!!) } }
     }
 
-    /** Tiled home: Mac tile (illustration + status), Mac stats, four big action tiles. Everything else lives in Settings. */
-    @Composable private fun Home(settings: () -> Unit) {
-        val s by Eco.state.collectAsState()
-        val on = s.connected
-        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { // tiles stretch to fill the screen
-            Row(Modifier.padding(start = 4.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Ecosystem", Modifier.weight(1f), fontSize = 30.sp, fontWeight = FontWeight.Bold)
-                IconButton(settings) { Icon(Icons.Rounded.Settings, "Settings", Modifier.size(28.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+    @Composable private fun Screen() {
+        if (apps) return Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Apps { apps = false } }
+        Scaffold(containerColor = MaterialTheme.colorScheme.background, bottomBar = { TabBar() }) { pad ->
+            val home = tab == "Home"
+            Column(Modifier.padding(pad).fillMaxSize().then(if (home) Modifier else Modifier.verticalScroll(rememberScrollState())).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                when (tab) { "Transfer" -> Transfer(); "Devices" -> Devices(); "Settings" -> SettingsTab(); else -> Home() }
             }
-            Tile(Modifier.fillMaxWidth().weight(1.5f)) {
-                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { MacBook(on, Modifier.fillMaxHeight(.9f)) }
-                Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(s.mac ?: "No Mac paired", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        Text(if (s.mac == null) "Scan the QR code on your Mac" else s.macOs.substringBefore(" (").ifEmpty { if (on) "Connected" else s.error ?: "Searching…" },
-                            fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                    }
-                    val dot by animateColorAsState(if (on) Green else Orange)
-                    if (s.mac != null) Row(Modifier.background(dot.copy(alpha = .14f), CircleShape).padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(8.dp).background(dot, CircleShape)); Text(if (on) "  Connected" else "  Offline", color = dot, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                    }
-                }
-            }
-            if (s.mac == null) Button(::scan, Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp)) { Text("Pair with Mac", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
-            else {
-                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Stat(BatteryIcon, if (on && s.macBat >= 0) "${s.macBat}%" else "—", if (s.macChg) "Mac charging" else "Mac battery", s.macBat / 100f, Green)
-                    Stat(DiskIcon, if (on && s.macFree >= 0) "${s.macFree} GB" else "—", "Free of ${s.macTotal} GB", if (s.macTotal > 0) 1 - s.macFree / s.macTotal.toFloat() else 0f, Purple)
-                }
-                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Act(ClipIcon, Blue, "Clipboard", "Send what you copied", on) { startActivity(Intent(this@Main, Share::class.java).setAction(Share.CLIP)) }
-                    Act(Icons.Rounded.Share, Teal, "Send files", "Photos, docs, anything", on) { pick.launch("*/*") }
-                }
-                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Act(Icons.Rounded.Notifications, Orange, "Ping Mac", "Show an alert on Mac", on) { Eco.send(msg("ping")) }
-                    Act(Icons.Rounded.Lock, Indigo, "Lock Mac", "Sleep the display", on) { Eco.send(msg("lock")) }
+        }
+    }
+
+    @Composable private fun TabBar() = Surface(Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp), shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface) {
+        Row(Modifier.padding(vertical = 8.dp)) {
+            listOf("Home" to IcGrid, "Transfer" to IcSwap, "Devices" to IcMonitor, "Settings" to null).forEach { (name, icon) ->
+                val c = if (tab == name) Blue else MaterialTheme.colorScheme.onSurfaceVariant
+                Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { tab = name }.padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(icon ?: Icons.Outlined.Settings, name, Modifier.size(22.dp), tint = c)
+                    Text(name, fontSize = 11.sp, color = c, modifier = Modifier.padding(top = 4.dp))
                 }
             }
         }
     }
 
-    @Composable private fun Settings(back: () -> Unit, apps: () -> Unit) {
-        BackHandler(onBack = back)
+    @Composable private fun Header(title: String, sub: String, action: (@Composable () -> Unit)? = null) = Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            Text(sub, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        action?.invoke()
+    }
+
+    @Composable private fun ColumnScope.Home() {
         val s by Eco.state.collectAsState()
-        val ask = rememberLauncherForActivityResult(RequestPermission()) { resumes++ }
-        val listener = ComponentName(this, Notifs::class.java)
-        Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
-            Column {
-                TextButton(back, contentPadding = PaddingValues(0.dp)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, null); Text(" Ecosystem", fontSize = 17.sp) }
-                Text("Settings", fontSize = 30.sp, fontWeight = FontWeight.Bold)
+        Header("Ecosystem", "Your devices, connected.") {
+            Surface({ tab = "Settings" }, Modifier.size(44.dp), shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface) {
+                Box(contentAlignment = Alignment.Center) { Icon(IcSliders, "Settings", Modifier.size(20.dp)) }
             }
-            Group("Notifications",
-                { Item(Icons.Rounded.Notifications, Red, "Mirror notifications", "Show phone notifications on your Mac", nm.isNotificationListenerAccessGranted(listener)) {
-                    open(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS, Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME to listener.flattenToString()) } },
-                { Item(Icons.AutoMirrored.Rounded.List, Blue, "Choose apps", "Pick which apps reach your Mac", onClick = apps) })
-            Group("Features",
-                { Item(Icons.Rounded.Phone, Green, "Caller names", "Who's calling, with photo", granted(READ_CONTACTS)) { ask.launch(READ_CONTACTS) } },
-                { Item(ClipIcon, Teal, "Auto clipboard", "Copies sync without a tap · adb setup", Settings.canDrawOverlays(this@Main) && granted(READ_LOGS)) { open(Settings.ACTION_MANAGE_OVERLAY_PERMISSION) } },
-                { Item(PhotoIcon, Orange, "Photo sync", "New photos and screenshots go to your Mac", granted(READ_MEDIA_IMAGES)) { ask.launch(READ_MEDIA_IMAGES) } })
-            Group("Permissions",
-                { Item(Icons.Rounded.Notifications, Purple, "Notifications", "Status, rings and received files", granted(POST_NOTIFICATIONS)) { ask.launch(POST_NOTIFICATIONS) } },
-                { Item(BatteryIcon, Green, "Run in background", "Stay connected with the screen off", getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)) {
-                    open(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS) } })
-            if (s.mac != null) Group(null, { Text("Unpair Mac", Modifier.fillMaxWidth().clickable { unpair(); back() }.padding(16.dp), color = Red, fontSize = 17.sp) })
+        }
+        DeviceCard(s, Modifier.weight(1f)) // grows to fill the screen
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Quick actions", Modifier.weight(1f), fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Text("See all", Modifier.clickable { tab = "Transfer" }, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Quick(IcCopy, "Clipboard", Blue, s.connected, ::sendClipboard)
+            Quick(IcSend, "Files", Teal, s.connected) { pick.launch("*/*") }
+            Quick(IcBell, "Ping", Amber, s.connected) { Eco.send(msg("ping")) }
+            Quick(IcLock, "Lock", Purple, s.connected) { Eco.send(msg("lock")) }
+        }
+        Card {
+            Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Ecosystem tools", Modifier.weight(1f), fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Icon(IcArrowUpRight, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Tool(IcPhone, Teal, "Device management", "Manage paired devices") { tab = "Devices" }
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp), 0.5.dp, MaterialTheme.colorScheme.outlineVariant)
+            Tool(IcHistory, Blue, "Recent transfers", "Your shared files and history") { tab = "Transfer" }
         }
     }
+
+    @Composable private fun Transfer() {
+        val s by Eco.state.collectAsState()
+        val history by Eco.history.collectAsState()
+        Header("Transfer", "Move things between your devices.")
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Quick(IcSend, "Send files", Teal, s.connected) { pick.launch("*/*") }
+            Quick(IcCopy, "Clipboard", Blue, s.connected, ::sendClipboard)
+        }
+        Card {
+            Text("Recent transfers", Modifier.padding(16.dp), fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            if (history.isEmpty()) Text("Files you send or receive show up here.", Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            history.forEachIndexed { i, e ->
+                if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp), 0.5.dp, MaterialTheme.colorScheme.outlineVariant)
+                val up = e.startsWith("↑")
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(if (up) IcSend else IcHistory, null, Modifier.size(20.dp), tint = if (up) Teal else Blue)
+                    Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                        Text(e.drop(2).substringBeforeLast(" · "), fontSize = 15.sp, maxLines = 1)
+                        Text((if (up) "Sent to Mac · " else "Received from Mac · ") + e.substringAfterLast(" · "), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable private fun Devices() {
+        val s by Eco.state.collectAsState()
+        Header("Devices", "Manage paired devices.")
+        DeviceCard(s)
+        Card {
+            Tool(IcCamera, Blue, if (s.mac == null) "Pair a Mac" else "Pair another Mac", "Scan the QR code in the Mac menu bar", ::scan)
+            if (s.mac != null) {
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp), 0.5.dp, MaterialTheme.colorScheme.outlineVariant)
+                Tool(IcLock, Red, "Forget this Mac", "Stop syncing with ${s.mac}", ::unpair)
+            }
+        }
+    }
+
+    @Composable private fun SettingsTab() {
+        val ask = rememberLauncherForActivityResult(RequestPermission()) { resumes++ }
+        val listener = ComponentName(this, Notifs::class.java)
+        Header("Settings", "Permissions and features.")
+        Column {
+            Text("APPEARANCE", Modifier.padding(start = 4.dp, bottom = 8.dp), fontSize = 12.sp, letterSpacing = 0.6.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                listOf("System", "Light", "Dark").forEachIndexed { i, m ->
+                    SegmentedButton(theme == m, { theme = m; prefs.edit().putString("theme", m).apply() }, SegmentedButtonDefaults.itemShape(i, 3)) { Text(m) }
+                }
+            }
+        }
+        Group("Notifications",
+            { Item(IcBell, Pink, "Mirror notifications", "Show phone notifications on your Mac", nm.isNotificationListenerAccessGranted(listener)) {
+                open(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS, Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME to listener.flattenToString()) } },
+            { Item(IcList, Blue, "Choose apps", "Pick which apps reach your Mac") { apps = true } })
+        Group("Features",
+            { Item(IcPhone, Green, "Caller names", "Who's calling, with photo", granted(READ_CONTACTS)) { ask.launch(READ_CONTACTS) } },
+            { Item(IcCopy, Teal, "Auto clipboard", "Copies sync without a tap · adb setup", Settings.canDrawOverlays(this@Main) && granted(READ_LOGS)) { open(Settings.ACTION_MANAGE_OVERLAY_PERMISSION) } },
+            { Item(IcCamera, Amber, "Photo sync", "New photos and screenshots go to your Mac", granted(READ_MEDIA_IMAGES)) { ask.launch(READ_MEDIA_IMAGES) } })
+        Group("Permissions",
+            { Item(IcBell, Purple, "Notifications", "Status, rings and received files", granted(POST_NOTIFICATIONS)) { ask.launch(POST_NOTIFICATIONS) } },
+            { Item(IcBattery, Green, "Run in background", "Stay connected with the screen off", getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)) {
+                open(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS) } })
+    }
+
     /** Per-app switch: off = that app's notifications never leave the phone. All launcher apps + any seen posting. */
     @Composable private fun Apps(back: () -> Unit) {
         BackHandler(onBack = back)
@@ -207,19 +279,19 @@ class Main : ComponentActivity() {
         val shown = apps.filter { it.second.contains(q, ignoreCase = true) }
         LazyColumn(Modifier.safeDrawingPadding(), contentPadding = PaddingValues(16.dp)) {
             item {
-                TextButton(back, contentPadding = PaddingValues(0.dp)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, null); Text(" Ecosystem", fontSize = 17.sp) }
-                Text("Notifications on Mac", fontSize = 30.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 8.dp))
+                TextButton(back, contentPadding = PaddingValues(0.dp)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, null); Text(" Settings", fontSize = 16.sp) }
+                Text("Notifications on Mac", fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 8.dp))
                 TextField(q, { q = it }, Modifier.fillMaxWidth().padding(bottom = 16.dp), placeholder = { Text("Search") }, leadingIcon = { Icon(Icons.Rounded.Search, null) },
                     singleLine = true, shape = RoundedCornerShape(12.dp),
                     colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
             }
             itemsIndexed(shown, key = { _, a -> a.first }) { i, (pkg, label) ->
                 val icon = remember(pkg) { packageManager.getApplicationIcon(pkg).toBitmap(96, 96).asImageBitmap() }
-                val r = 14.dp
+                val r = 16.dp
                 val shape = RoundedCornerShape(if (i == 0) r else 0.dp, if (i == 0) r else 0.dp, if (i == shown.lastIndex) r else 0.dp, if (i == shown.lastIndex) r else 0.dp)
                 Row(Modifier.background(MaterialTheme.colorScheme.surface, shape).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Image(icon, null, Modifier.size(34.dp))
-                    Text(label, Modifier.weight(1f).padding(start = 14.dp), fontSize = 17.sp)
+                    Text(label, Modifier.weight(1f).padding(start = 14.dp), fontSize = 16.sp)
                     Switch(pkg !in muted, { on -> muted = if (on) muted - pkg else muted + pkg; prefs.edit().putStringSet("muted", muted).apply() },
                         colors = SwitchDefaults.colors(checkedTrackColor = Green, checkedThumbColor = Color.White, checkedBorderColor = Color.Transparent))
                 }
@@ -228,83 +300,131 @@ class Main : ComponentActivity() {
     }
 }
 
-/** Illustrated MacBook (canvas): aluminium lid, black bezel + notch, macOS-style wallpaper when connected, dark when not, silver base. */
-@Composable fun MacBook(on: Boolean, modifier: Modifier = Modifier) {
-    val glow by animateFloatAsState(if (on) 1f else 0f)
-    Canvas(modifier.aspectRatio(1.6f)) {
-        val w = size.width; val lidW = w * .84f; val lx = (w - lidW) / 2; val lidH = size.height * .84f; val r = w * .035f
-        drawOval(Color.Black.copy(alpha = .12f), Offset(w * .06f, size.height * .9f), Size(w * .88f, size.height * .08f)) // shadow
-        drawRoundRect(Color(0xFFC4C6CB), Offset(lx, 0f), Size(lidW, lidH), CornerRadius(r))                       // aluminium edge
-        val b = w * .008f
-        drawRoundRect(Color(0xFF0B0B0C), Offset(lx + b, b), Size(lidW - 2 * b, lidH - b), CornerRadius(r * .9f))  // bezel
-        val d = w * .02f; val o = Offset(lx + d, d * 1.1f); val ds = Size(lidW - 2 * d, lidH - d * 2f)
-        drawRoundRect(Color(0xFF151517), o, ds, CornerRadius(w * .008f))                                           // display off
-        drawRoundRect(Brush.linearGradient(listOf(Color(0xFF1B2A6B), Color(0xFF3557C8), Color(0xFF6E9BEA)), o, Offset(o.x + ds.width, o.y + ds.height)),
-            o, ds, CornerRadius(w * .008f), alpha = glow)                                                           // wallpaper
-        clipRect(o.x, o.y, o.x + ds.width, o.y + ds.height) { drawOval(Color.White.copy(alpha = .10f * glow), Offset(o.x - ds.width * .25f, o.y + ds.height * .5f), Size(ds.width * 1.5f, ds.height * .9f)) }
-        drawRect(Color.White.copy(alpha = .14f * glow), o, Size(ds.width, ds.height * .05f))                       // menu bar
-        drawRoundRect(Color(0xFF0B0B0C), Offset(w / 2 - w * .045f, o.y), Size(w * .09f, ds.height * .06f), CornerRadius(w * .008f)) // notch
-        val by = lidH; val bh = size.height * .07f
-        drawRoundRect(Brush.verticalGradient(listOf(Color(0xFFE6E7EA), Color(0xFFA9ABB1)), by, by + bh), Offset(0f, by), Size(w, bh), CornerRadius(w * .02f)) // base
-        drawRoundRect(Color(0xFF9C9EA4), Offset(w / 2 - w * .075f, by), Size(w * .15f, bh * .38f), CornerRadius(w * .01f))    // thumb notch
+/** Connection header, MacBook in a white frame + details, then Mac battery / storage. */
+@Composable fun DeviceCard(s: State, modifier: Modifier = Modifier) = Card(modifier) {
+    val tall = modifier != Modifier // on Home: bigger art, spare height spread out
+    val on = s.connected
+    val dot = if (on) Green else if (s.mac == null) Color.Gray else Amber
+    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(8.dp).background(dot, CircleShape))
+        Text(if (on) "  CONNECTED" else if (s.mac == null) "  NOT PAIRED" else "  OFFLINE", Modifier.weight(1f), color = dot, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp)
+        Text("Local network", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-}
-
-/** Rounded card tile; clickable when onClick given. */
-@Composable fun Tile(modifier: Modifier, enabled: Boolean = true, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) =
-    Surface(onClick ?: {}, modifier.alpha(if (enabled) 1f else .45f), enabled = enabled && onClick != null, shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.padding(16.dp), content = content)
-    }
-
-/** Stat tile with liquid filling to `level` (0..1) and a gently moving wave on top. */
-@Composable fun RowScope.Stat(icon: ImageVector, value: String, label: String, level: Float, tint: Color) {
-    val lvl by animateFloatAsState(level.coerceIn(0f, 1f), tween(1200))
-    val phase by rememberInfiniteTransition().animateFloat(0f, 2 * PI.toFloat(), infiniteRepeatable(tween(2600, easing = LinearEasing)))
-    Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(22.dp)).background(MaterialTheme.colorScheme.surface)) {
-        Canvas(Modifier.matchParentSize()) {
-            for ((shift, a) in listOf(0f to .16f, PI.toFloat() to .09f)) { // two offset waves = depth
-                val top = size.height * (1 - lvl); val amp = 5.dp.toPx()
-                drawPath(Path().apply {
-                    moveTo(0f, size.height); lineTo(0f, top)
-                    for (x in 0..size.width.toInt() step 6) lineTo(x.toFloat(), top + amp * sin(x / size.width * 2 * PI.toFloat() + phase + shift))
-                    lineTo(size.width, size.height); close()
-                }, tint.copy(alpha = a))
+    val glow = Brush.radialGradient(listOf(if (MaterialTheme.colorScheme.surface.luminance() > .5f) Color(0xFFE6E8EC) else Color(0xFF2C2D33), MaterialTheme.colorScheme.surface)) // soft light behind the Mac
+    if (tall) Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Box(Modifier.weight(1f, fill = false).fillMaxWidth().background(glow, RoundedCornerShape(16.dp)).padding(24.dp), contentAlignment = Alignment.Center) { MacBook(on, Modifier.fillMaxWidth(.78f)) }
+        Text(s.mac ?: "No Mac paired", Modifier.padding(top = 16.dp), fontSize = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(s.macOs.substringBefore(" (").ifEmpty { if (s.mac == null) "Pair from the Devices tab" else "macOS" }, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 4.dp))
+        if (s.mac != null) Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(7.dp).background(dot, CircleShape))
+            Text(if (on) "  Online now" else "  " + (s.error ?: "Searching…"), fontSize = 14.sp, color = dot, maxLines = 1)
+        }
+    } else
+    Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(116.dp, 92.dp).background(glow, RoundedCornerShape(10.dp)).padding(10.dp), contentAlignment = Alignment.Center) { MacBook(on, Modifier.fillMaxWidth()) }
+        Column(Modifier.padding(start = 14.dp)) {
+            Text(s.mac ?: "No Mac paired", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
+            Text(s.macOs.substringBefore(" (").ifEmpty { if (s.mac == null) "Pair from the Devices tab" else "macOS" }, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 3.dp))
+            if (s.mac != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(7.dp).background(dot, CircleShape))
+                Text(if (on) "  Online now" else "  " + (s.error ?: "Searching…"), fontSize = 13.sp, color = dot, maxLines = 1)
             }
         }
-        Column(Modifier.padding(16.dp)) {
-            Icon(icon, null, Modifier.size(26.dp), tint = tint)
-            Text(value, Modifier.padding(top = 14.dp), fontSize = 30.sp, fontWeight = FontWeight.SemiBold)
-            Text(label, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    HorizontalDivider(Modifier.padding(16.dp), 0.5.dp, MaterialTheme.colorScheme.outlineVariant)
+    Row(Modifier.height(IntrinsicSize.Min).padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
+        Metric(IcBattery, Green, if (on && s.macBat >= 0) "${s.macBat}%" else "—", if (s.macChg) "Charging" else "Battery", if (on) s.macBat / 100f else 0f)
+        VerticalDivider(Modifier.padding(horizontal = 14.dp), 0.5.dp, MaterialTheme.colorScheme.outlineVariant) // splits battery | storage
+        Metric(IcDrive, Purple, if (on && s.macFree >= 0) "${s.macFree} GB" else "—", if (s.macTotal > 0) "Free of ${s.macTotal} GB" else "Storage available", if (on && s.macTotal > 0) 1 - s.macFree / s.macTotal.toFloat() else 0f)
+    }
+}
+
+/** Metric with a donut chart beside it (track + animated arc, percent in the middle). */
+@Composable fun RowScope.Metric(icon: ImageVector, tint: Color, value: String, label: String, level: Float) = Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, Modifier.size(18.dp), tint = tint)
+            Text("  $value", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+    }
+    val lv by animateFloatAsState(level.coerceIn(0f, 1f), tween(900))
+    val track = MaterialTheme.colorScheme.outlineVariant
+    Box(Modifier.weight(1f), contentAlignment = androidx.compose.ui.BiasAlignment(.55f, 0f)) { Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) { // centered in the space after the number
+        Canvas(Modifier.matchParentSize()) {
+            val s = 5.dp.toPx(); val tl = Offset(s / 2, s / 2); val sz = Size(size.width - s, size.height - s)
+            drawArc(track, 0f, 360f, false, tl, sz, style = Stroke(s))
+            drawArc(tint, -90f, 360f * lv, false, tl, sz, style = Stroke(s, cap = StrokeCap.Round))
+        }
+        Text("${(lv * 100).roundToInt()}%", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+    } }
+}
+
+@Composable fun Card(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) =
+    Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface) { Column(content = content) }
+
+@Composable fun RowScope.Quick(icon: ImageVector, label: String, tint: Color, enabled: Boolean, onClick: () -> Unit) =
+    Surface(onClick, Modifier.weight(1f).alpha(if (enabled) 1f else .45f), enabled = enabled, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) {
+        Column(Modifier.padding(vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(icon, null, Modifier.size(24.dp), tint = tint)
+            Text(label, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp), maxLines = 1)
         }
     }
-}
 
-@Composable fun RowScope.Act(icon: ImageVector, tint: Color, title: String, sub: String, enabled: Boolean, onClick: () -> Unit) = Tile(Modifier.weight(1f).fillMaxHeight(), enabled, onClick) {
-    Icon(icon, null, Modifier.size(44.dp).background(tint.copy(alpha = .15f), RoundedCornerShape(12.dp)).padding(10.dp), tint = tint)
-    Spacer(Modifier.weight(1f))
-    Text(title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-    Text(sub, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-}
-
-/** iOS-style inset group: optional caption + rounded card with hairline dividers. */
-@Composable fun Group(title: String?, vararg rows: @Composable () -> Unit) = Column {
-    title?.let { Text(it.uppercase(), Modifier.padding(start = 16.dp, bottom = 6.dp), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-    Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface) {
-        Column { rows.forEachIndexed { i, r -> if (i > 0) HorizontalDivider(Modifier.padding(start = 58.dp), 0.5.dp, MaterialTheme.colorScheme.outlineVariant); r() } }
-    }
-}
-
-/** Row with a colored rounded-square icon. ok = true ✓, false "Allow" pill, null chevron. */
-@Composable fun Item(icon: ImageVector, tint: Color, title: String, sub: String, ok: Boolean? = null, onClick: () -> Unit) =
-    Row(Modifier.fillMaxWidth().clickable(enabled = ok != true, onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, Modifier.size(30.dp).background(tint, RoundedCornerShape(7.dp)).padding(6.dp), tint = Color.White)
+@Composable fun Tool(icon: ImageVector, tint: Color, title: String, sub: String, onClick: () -> Unit) =
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, Modifier.size(22.dp), tint = tint)
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
-            Text(title, fontSize = 17.sp)
+            Text(title, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+            Text(sub, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Icon(IcChevron, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+
+/** Grouped settings card with a caption. */
+@Composable fun Group(title: String, vararg rows: @Composable () -> Unit) = Column {
+    Text(title.uppercase(), Modifier.padding(start = 4.dp, bottom = 8.dp), fontSize = 12.sp, letterSpacing = 0.6.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Card { rows.forEachIndexed { i, r -> if (i > 0) HorizontalDivider(Modifier.padding(start = 52.dp), 0.5.dp, MaterialTheme.colorScheme.outlineVariant); r() } }
+}
+
+/** Settings row. ok = true ✓, false "Allow" pill, null chevron. */
+@Composable fun Item(icon: ImageVector, tint: Color, title: String, sub: String, ok: Boolean? = null, onClick: () -> Unit) =
+    Row(Modifier.fillMaxWidth().clickable(enabled = ok != true, onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, Modifier.size(22.dp), tint = tint)
+        Column(Modifier.weight(1f).padding(start = 14.dp)) {
+            Text(title, fontSize = 16.sp)
             Text(sub, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         when (ok) {
             true -> Icon(Icons.Rounded.CheckCircle, "Done", tint = Green)
-            false -> Text("Allow", Modifier.background(Blue.copy(alpha = .12f), CircleShape).padding(horizontal = 14.dp, vertical = 6.dp), color = Blue, fontWeight = FontWeight.SemiBold)
-            null -> Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            false -> Text("Allow", Modifier.background(Blue.copy(alpha = .14f), CircleShape).padding(horizontal = 14.dp, vertical = 6.dp), color = Blue, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            null -> Icon(IcChevron, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
+
+/** Illustrated MacBook, front view: aluminium lid, slim bezel + notch, wallpaper with glass sheen, hinge, perspective deck, front lip, soft shadow. */
+@Composable fun MacBook(on: Boolean, modifier: Modifier = Modifier) = Canvas(modifier.aspectRatio(1.62f)) {
+    val w = size.width; val h = size.height
+    val lidW = w * .80f; val lx = (w - lidW) / 2; val lidH = h * .82f; val deck = h * .035f; val lip = h * .03f
+    drawOval(Brush.radialGradient(listOf(Color.Black.copy(alpha = .45f), Color.Transparent), Offset(w / 2, lidH + deck + lip), w * .5f),
+        Offset(0f, lidH + deck), Size(w, lip * 4))                                                                          // shadow
+    drawRoundRect(Brush.verticalGradient(listOf(Color(0xFFE2E4E8), Color(0xFFA9ACB3)), 0f, lidH), Offset(lx, 0f), Size(lidW, lidH), CornerRadius(w * .03f)) // lid
+    val b = w * .005f
+    drawRoundRect(Color(0xFF050506), Offset(lx + b, b), Size(lidW - 2 * b, lidH - 2 * b), CornerRadius(w * .027f))       // bezel
+    val d = w * .014f; val o = Offset(lx + d, d); val ds = Size(lidW - 2 * d, lidH - d * 2.2f)
+    if (on) {
+        drawRoundRect(Brush.linearGradient(listOf(Color(0xFF0B1530), Color(0xFF1D3F91), Color(0xFF4F8DF0), Color(0xFFA5C8FF)), o, Offset(o.x + ds.width, o.y + ds.height)), o, ds, CornerRadius(w * .01f))
+        clipRect(o.x, o.y, o.x + ds.width, o.y + ds.height) {
+            for (k in 0..3) drawOval(Color.White.copy(alpha = .07f), Offset(o.x - ds.width * (.45f - k * .18f), o.y + ds.height * (.25f + k * .13f)), Size(ds.width * 1.5f, ds.height * 1.1f)) // wallpaper waves
+            drawPath(androidx.compose.ui.graphics.Path().apply { moveTo(o.x, o.y); lineTo(o.x + ds.width * .55f, o.y); lineTo(o.x, o.y + ds.height * .8f); close() },
+                Color.White.copy(alpha = .05f))                                                                                 // glass sheen
+            drawRect(Color.Black.copy(alpha = .25f), o, Size(ds.width, ds.height * .045f))                                       // menu bar
+        }
+    } else drawRoundRect(Color(0xFF0E0E10), o, ds, CornerRadius(w * .01f))
+    drawRoundRect(Color(0xFF050506), Offset(w / 2 - w * .04f, o.y - 1f), Size(w * .08f, ds.height * .055f), CornerRadius(w * .008f))   // notch
+    drawRect(Color(0xFF2B2C30), Offset(lx + w * .06f, lidH - h * .012f), Size(lidW - w * .12f, h * .012f))                     // hinge
+    drawPath(androidx.compose.ui.graphics.Path().apply { moveTo(lx - w * .05f, lidH); lineTo(lx + lidW + w * .05f, lidH); lineTo(w, lidH + deck); lineTo(0f, lidH + deck); close() },
+        Brush.verticalGradient(listOf(Color(0xFFCFD1D6), Color(0xFFE9EAED)), lidH, lidH + deck))                                  // deck
+    drawRoundRect(Brush.verticalGradient(listOf(Color(0xFFC3C5CA), Color(0xFF8E9197)), lidH + deck, lidH + deck + lip), Offset(0f, lidH + deck), Size(w, lip), CornerRadius(lip)) // lip
+    drawRoundRect(Color(0xFF7D8086), Offset(w / 2 - w * .07f, lidH + deck), Size(w * .14f, lip * .45f), CornerRadius(lip * .4f))       // thumb notch
+}
