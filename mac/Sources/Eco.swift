@@ -1,6 +1,7 @@
 import AppKit
 import CoreImage.CIFilterBuiltins
 import CryptoKit
+import IOKit.ps
 import Network
 import ServiceManagement
 import SwiftUI
@@ -75,7 +76,7 @@ struct Hello: Codable { var name, pk, e: String; var pair: Bool? }
             defaults.set(h.pk, forKey: "phoneKey"); defaults.set(h.name, forKey: "phoneName")
             phoneName = h.name; token = nil; pairURI = nil
         }
-        try await s.send(["t": "info", "name": macName])
+        try await s.send(["t": "info", "name": macName, "os": "macOS " + ProcessInfo.processInfo.operatingSystemVersionString.replacingOccurrences(of: "Version ", with: "")])
         session = s; peer = h.name
         defer { if session === s { session = nil; peer = nil; battery = nil } }
         while true { try handle(try await within(50) { try await s.recv() }) } // phone heartbeats every 20 s; silence = gone
@@ -90,7 +91,8 @@ struct Hello: Codable { var name, pk, e: String; var pair: Bool? }
                 if b == 100, old < 100, c { notify("\(phone) is fully charged") }
             }
             battery = b; charging = c; signal = m["sig"] as? Int ?? 0
-            send(["t": "hb"])
+            send(macStatus())
+        case "lock": Process.launchedProcess(launchPath: "/usr/bin/pmset", arguments: ["displaysleepnow"]) // locks if password-on-wake is on
         case "clipimg":
             let d = (m["data"] as? String ?? "").unb64, pb = NSPasteboard.general
             lastClip = "img:\(d.hashValue)"
@@ -262,6 +264,15 @@ extension String {
         let s = replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
         return Data(base64Encoded: s + String(repeating: "=", count: (4 - s.count % 4) % 4)) ?? Data()
     }
+}
+
+/// Heartbeat reply doubles as Mac status for the phone: battery %, charging, free / total disk (GB).
+func macStatus() -> [String: Any] {
+    let info = IOPSCopyPowerSourcesInfo().takeRetainedValue()
+    let d = (IOPSCopyPowerSourcesList(info).takeRetainedValue() as [CFTypeRef]).first.flatMap { IOPSGetPowerSourceDescription(info, $0)?.takeUnretainedValue() as? [String: Any] }
+    let v = try? URL(filePath: "/").resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeTotalCapacityKey])
+    let free = v?.volumeAvailableCapacityForImportantUsage ?? 0, total = Int64(v?.volumeTotalCapacity ?? 0)
+    return ["t": "hb", "bat": d?[kIOPSCurrentCapacityKey] as? Int ?? -1, "chg": d?[kIOPSIsChargingKey] as? Bool ?? false, "free": Int(free / 1_000_000_000), "total": Int(total / 1_000_000_000)]
 }
 
 /// Runs `op`, throwing (and cancelling it) after `s` seconds.

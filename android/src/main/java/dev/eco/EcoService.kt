@@ -44,7 +44,8 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONObject
 
-data class State(val mac: String? = null, val connected: Boolean = false, val error: String? = null)
+data class State(val mac: String? = null, val connected: Boolean = false, val error: String? = null,
+                 val macOs: String = "", val macBat: Int = -1, val macChg: Boolean = false, val macFree: Int = -1, val macTotal: Int = 0)
 
 fun msg(t: String, vararg kv: Pair<String, Any>): JSONObject = JSONObject().put("t", t).apply { kv.forEach { put(it.first, it.second) } }
 
@@ -143,8 +144,8 @@ class EcoService : Service() {
                 val a = withTimeout(15_000) { resolve(mac) }
                 Link(a.address.hostAddress!!, a.port, keys, name, pk, token?.unb64()).use { l ->
                     if (token != null) prefs.edit().remove("token").apply() // one try only: a stale token must never stick
-                    l.send(msg("info", "name" to name)); l.recv()
-                    Eco.link = l; Eco.state.value = State(mac, true); status("Connected to $mac", clip = true); Eco.notifs?.pushMedia()
+                    l.send(msg("info", "name" to name)); val info = l.recv()
+                    Eco.link = l; Eco.state.value = State(mac, true, macOs = info.optString("os")); status("Connected to $mac", clip = true); Eco.notifs?.pushMedia()
                     coroutineScope {
                         launch { while (true) { l.send(heartbeat()); delay(20_000) } }
                         while (true) handle(l.recv())
@@ -163,6 +164,7 @@ class EcoService : Service() {
 
     private fun handle(m: JSONObject) {
         when (m.optString("t")) {
+            "hb" -> Eco.state.value = Eco.state.value.copy(macBat = m.optInt("bat", -1), macChg = m.optBoolean("chg"), macFree = m.optInt("free", -1), macTotal = m.optInt("total"))
             "clip" -> { quietUntil = System.currentTimeMillis() + 2000; getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Mac", m.getString("text"))) }
             "clipimg" -> {
                 val f = java.io.File(cacheDir, "clip.png").apply { writeBytes(m.getString("data").unb64()) }
