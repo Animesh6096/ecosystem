@@ -17,6 +17,9 @@ phone and shows the mirror. Only one window per target opens (Mirror again focus
 Back/Home/Recents buttons (clickable in the window) and switches back when the window closes. Drop files on the window to push them to the phone's Download folder
 (scrcpy built-in); dropping an APK installs it.
 
+Mac Services menu: **Send to Phone** (right-click text, a link or files in any app) — files transfer, links open on the
+phone, text goes to the phone clipboard.
+
 Interop test (Kotlin client vs running Mac app): launch `Ecosystem.app/Contents/MacOS/Eco --pair`, then
 `ECO_PAIR=<printed uri> ECO_PORT=<port from lsof> gradle testDebugUnitTest`.
 
@@ -39,6 +42,8 @@ Interop test (Kotlin client vs running Mac app): launch `Ecosystem.app/Contents/
   - `capture {mode: photo|scan}` (Mac → phone) — opens camera / document scanner; result returns as `file {…, clip: true}` and lands on the Mac clipboard.
   - `mirror` (phone → Mac) — Mac opens scrcpy on the phone's IP (sent as `ip` in the phone's `info`).
   - `apps {list: [{p, n}]}` (phone → Mac, after connecting) — launcher apps for per-app mirror windows.
+  - `ls {path}` (Mac → phone) → `ls {path, items: [{n, d, s, m}], err}` — phone file browser; paths relative to shared storage
+    (needs All files access). `get {path}` (Mac → phone) — phone sends that file as `file` (lands in Mac Downloads).
   - `tap {key}` (Mac → phone) — notification clicked on the Mac; phone fires its content intent.
   - `mute {pkg}` (Mac → phone) — adds an app to the phone's "Notifications on Mac" off-list.
   - `clip {text}` — both ways. Mac sends on every copy (skips `org.nspasteboard.ConcealedType`); phone sends on tap/share.

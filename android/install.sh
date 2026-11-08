@@ -8,5 +8,6 @@ adb install -r build/outputs/apk/debug/Ecosystem-debug.apk
 adb shell pm revoke dev.animesh.eco android.permission.READ_LOGS
 adb shell pm grant dev.animesh.eco android.permission.READ_LOGS
 adb shell appops set dev.animesh.eco SYSTEM_ALERT_WINDOW allow
+adb shell appops set dev.animesh.eco MANAGE_EXTERNAL_STORAGE allow # phone file browser on the Mac
 adb shell appops set dev.animesh.eco RECEIVE_SENSITIVE_NOTIFICATIONS allow # Android hides one-time codes from listeners otherwise
 adb shell am start -n dev.animesh.eco/dev.eco.Main >/dev/null

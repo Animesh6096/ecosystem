@@ -16,6 +16,23 @@
 	<string>0.1</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>26.0</string>
+	<key>NSServices</key>
+	<array>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict><key>default</key><string>Send to Phone</string></dict>
+			<key>NSMessage</key>
+			<string>sendToPhone</string>
+			<key>NSPortName</key>
+			<string>Ecosystem</string>
+			<key>NSSendTypes</key>
+			<array><string>public.utf8-plain-text</string><string>public.url</string></array>
+			<key>NSSendFileTypes</key>
+			<array><string>public.item</string></array>
+			<key>NSRequiredContext</key>
+			<dict/>
+		</dict>
+	</array>
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSAppleEventsUsageDescription</key>

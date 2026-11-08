@@ -30,6 +30,7 @@ struct Hello: Codable { var name, pk, e: String; var pair: Bool? }
     var callPhoto: NSImage?
     var ringing = false
     var phoneIP: String?
+    var dir = (path: "Download", items: [PhoneFile](), error: "") // phone file browser; paths relative to shared storage
     var apps: [PhoneApp] = [] // phone launcher apps, for app windows
     @ObservationIgnored var mirrors: [String: Process] = [:] // "" = whole screen, else package
     @ObservationIgnored var lastClip = ""
@@ -56,7 +57,7 @@ struct Hello: Codable { var name, pk, e: String; var pair: Bool? }
             }
         }
         Task { while true { try? await Task.sleep(for: .milliseconds(500)); pollClipboard() } }
-        Task { try? await Task.sleep(for: .seconds(1)); installDrop() } // status item window exists after launch
+        Task { try? await Task.sleep(for: .seconds(1)); installDrop(); NSApp.servicesProvider = self; NSUpdateDynamicServices() } // status item window exists after launch
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { n in
             let a = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
             if browsers[a?.bundleIdentifier ?? ""] != nil { MainActor.assumeIsolated { self.browser = a } }
@@ -119,6 +120,8 @@ struct Hello: Codable { var name, pk, e: String; var pair: Bool? }
         case "call": callPhoto = NSImage(data: (m["photo"] as? String ?? "").unb64); call = m["name"] as? String
         case "callend": call = nil
         case "mirror": mirror()
+        case "ls": dir = (m["path"] as? String ?? "", (m["items"] as? [[String: Any]] ?? []).map {
+            PhoneFile(n: $0["n"] as? String ?? "", d: $0["d"] as? Bool ?? false, s: ($0["s"] as? NSNumber)?.int64Value ?? 0, m: ($0["m"] as? NSNumber)?.doubleValue ?? 0) }, m["err"] as? String ?? "")
         case "apps": apps = (m["list"] as? [[String: String]] ?? []).map { PhoneApp(p: $0["p"] ?? "", n: $0["n"] ?? "") }
         case "ringend": ringing = false
         case "media": media = (m["title"] as? String ?? "", m["artist"] as? String ?? "", m["playing"] as? Bool ?? false)
@@ -230,6 +233,18 @@ struct Hello: Codable { var name, pk, e: String; var pair: Bool? }
         }?.activate()
     }
 
+    /// Services menu "Send to Phone" (right-click in any app): files transfer, a link opens on the phone, other text goes to its clipboard.
+    @objc func sendToPhone(_ pb: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString>) {
+        guard session != nil else { return notify("Phone not connected") }
+        if let files = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !files.isEmpty {
+            Task { for u in files { try? await sendFile(u) } }
+        } else if let t = (pb.string(forType: .string) ?? (pb.readObjects(forClasses: [NSURL.self]) as? [URL])?.first?.absoluteString)?.trimmingCharacters(in: .whitespacesAndNewlines) {
+            send(t.range(of: #"^https?://\S+$"#, options: .regularExpression) != nil ? ["t": "open", "url": t] : ["t": "clip", "text": t])
+        }
+    }
+
+    func ls(_ path: String) { send(["t": "ls", "path": path]) }
+
     func sendFiles() {
         NSApp.activate()
         let p = NSOpenPanel(); p.allowsMultipleSelection = true
@@ -282,6 +297,8 @@ func otp(_ s: String) -> String? {
         ns.substring(to: m.range.location).range(of: #"(rs\.?|inr|usd|eur|ending( in)?|a/?c|acct|card|no\.?)\s*$"#, options: [.regularExpression, .caseInsensitive]) == nil
     }.first.map { ns.substring(with: $0.range).filter(\.isNumber) }
 }
+
+struct PhoneFile: Identifiable, Hashable { var id: String { n }; let n: String, d: Bool, s: Int64, m: Double }
 
 struct PhoneApp: Hashable { let p: String, n: String }
 

@@ -24,6 +24,7 @@ import android.net.Uri
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.BatteryManager
+import android.os.Environment
 import android.os.Build
 import android.provider.MediaStore.Downloads
 import android.provider.Settings
@@ -172,6 +173,15 @@ class EcoService : Service() {
         }
     }
 
+    /** Folder listing for the Mac's file browser; paths are relative to shared storage. Needs "All files access". */
+    private fun ls(path: String) {
+        val items = java.io.File(Environment.getExternalStorageDirectory(), path).listFiles()?.filter { !it.name.startsWith(".") }
+            ?.sortedWith(compareBy({ !it.isDirectory }, { it.name.lowercase() }))
+            ?.map { org.json.JSONObject().put("n", it.name).put("d", it.isDirectory).put("s", it.length()).put("m", it.lastModified() / 1000) }
+        val err = if (items != null) "" else if (Environment.isExternalStorageManager()) "This folder doesn't exist or can't be opened." else "On your phone, open Ecosystem → Settings → Phone files on Mac and allow access."
+        Eco.send(msg("ls", "path" to path, "items" to org.json.JSONArray(items ?: listOf<Any>()), "err" to err))
+    }
+
     /** Launcher apps as [{p: package, n: name}], for opening one in its own mirror window on the Mac. */
     private fun apps() = org.json.JSONArray(packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
         .map { it.activityInfo.packageName to "${it.loadLabel(packageManager)}" }.filter { it.first != packageName }.distinctBy { it.first }.sortedBy { it.second.lowercase() }
@@ -197,6 +207,8 @@ class EcoService : Service() {
             "stopring" -> { Eco.stopRing(); nm.cancel(3) }
             "reply" -> Eco.notifs?.reply(m.getString("key"), m.getString("text"))
             "tap" -> Eco.notifs?.open(m.getString("key"))
+            "ls" -> ls(m.getString("path"))
+            "get" -> java.io.File(Environment.getExternalStorageDirectory(), m.getString("path")).takeIf { it.isFile }?.let { Eco.sendFile(it.name, it.inputStream()) }
             "file" -> receive(m)
             "mute" -> prefs.edit().putStringSet("muted", prefs.getStringSet("muted", setOf())!! + m.getString("pkg")).apply()
             "call" -> Eco.notifs?.callAction(m.getString("act"))

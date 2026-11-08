@@ -10,6 +10,7 @@ import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.net.Uri
 import android.os.Bundle
 import android.os.PowerManager
+import android.os.Environment
 import android.provider.OpenableColumns
 import android.provider.Settings
 import androidx.activity.ComponentActivity
@@ -261,7 +262,9 @@ class Main : ComponentActivity() {
         Group("Features",
             { Item(IcPhone, Green, "Caller names", "Who's calling, with photo", granted(READ_CONTACTS)) { ask.launch(READ_CONTACTS) } },
             { Item(IcCopy, Teal, "Auto clipboard", "Copies sync without a tap · adb setup", Settings.canDrawOverlays(this@Main) && granted(READ_LOGS)) { open(Settings.ACTION_MANAGE_OVERLAY_PERMISSION) } },
-            { Item(IcCamera, Amber, "Photo sync", "New photos and screenshots go to your Mac", granted(READ_MEDIA_IMAGES)) { ask.launch(READ_MEDIA_IMAGES) } })
+            { Item(IcCamera, Amber, "Photo sync", "New photos and screenshots go to your Mac", granted(READ_MEDIA_IMAGES)) { ask.launch(READ_MEDIA_IMAGES) } },
+            { Item(IcDrive, Blue, "Phone files on Mac", "Browse and copy files from your Mac", Environment.isExternalStorageManager()) {
+                startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName"))) } })
         Group("Permissions",
             { Item(IcBell, Purple, "Notifications", "Status, rings and received files", granted(POST_NOTIFICATIONS)) { ask.launch(POST_NOTIFICATIONS) } },
             { Item(IcBattery, Green, "Run in background", "Stay connected with the screen off", getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)) {

@@ -10,6 +10,7 @@ import SwiftUI
             Image(nsImage: menuIcon(on: eco.peer != nil))
         }
         .menuBarExtraStyle(.window)
+        Window("Phone Files", id: "files") { FilesView(eco: eco).frame(minWidth: 640, minHeight: 400) }
     }
 }
 
@@ -65,6 +66,7 @@ struct CallView: View {
 
 struct Panel: View {
     let eco: Eco
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -102,6 +104,8 @@ struct Panel: View {
                         .font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
+                    Button("Phone Files", systemImage: "folder") { openWindow(id: "files"); NSApp.activate() }
+                        .labelStyle(.iconOnly).buttonStyle(.glass).disabled(eco.peer == nil).help("Browse your phone's files and copy them to this Mac")
                     Menu {
                         Section("Open an app in its own window") { ForEach(eco.apps, id: \.self) { a in Button(a.n) { eco.mirror(a) } } }
                     } label: { Label("Mirror", systemImage: "rectangle.on.rectangle") } primaryAction: { eco.mirror() }
@@ -161,7 +165,51 @@ struct Panel: View {
             }
         }
         .padding(16)
-        .frame(width: 320)
+        .frame(width: 380)
         .onAppear(perform: eco.checkNotifications)
     }
+}
+
+/// Finder-style browser for the phone's shared storage. Double-click opens a folder or copies a file to ~/Downloads.
+struct FilesView: View {
+    let eco: Eco
+    @State private var sel = Set<String>()
+    static let places = [("Downloads", "Download", "arrow.down.circle"), ("Documents", "Documents", "doc"), ("Camera", "DCIM/Camera", "camera"),
+                         ("Screenshots", "Pictures/Screenshots", "camera.viewfinder"), ("WhatsApp", "Android/media/com.whatsapp/WhatsApp/Media", "message"), ("All Files", "", "internaldrive")]
+
+    var body: some View {
+        let d = eco.dir
+        NavigationSplitView {
+            List(Self.places, id: \.1) { name, path, icon in
+                Button { eco.ls(path) } label: { Label(name, systemImage: icon) }.buttonStyle(.plain)
+            }
+            .navigationSplitViewColumnWidth(170)
+        } detail: {
+            Table(d.items, selection: $sel) {
+                TableColumn("Name") { f in Label(f.n, systemImage: f.d ? "folder.fill" : "doc") }
+                TableColumn("Size") { f in Text(f.d ? "—" : f.s.formatted(.byteCount(style: .file))).foregroundStyle(.secondary) }.width(80)
+                TableColumn("Modified") { f in Text(Date(timeIntervalSince1970: f.m).formatted(date: .abbreviated, time: .shortened)).foregroundStyle(.secondary) }.width(150)
+            }
+            .contextMenu(forSelectionType: String.self) { ids in
+                Button("Copy to Mac", systemImage: "arrow.down.circle") { get(ids) }
+            } primaryAction: { ids in
+                if ids.count == 1, let f = d.items.first(where: { $0.n == ids.first }), f.d { eco.ls(path(f.n)) } else { get(ids) }
+            }
+            .overlay {
+                if eco.peer == nil { ContentUnavailableView("Phone not connected", systemImage: "iphone.slash") }
+                else if !d.error.isEmpty { ContentUnavailableView("Can't show files", systemImage: "folder.badge.questionmark", description: Text(d.error)) }
+            }
+            .navigationTitle(d.path.isEmpty ? "Phone" : (d.path as NSString).lastPathComponent)
+            .toolbar {
+                Button("Up", systemImage: "chevron.up") { eco.ls((d.path as NSString).deletingLastPathComponent) }.disabled(d.path.isEmpty)
+                Button("Copy to Mac", systemImage: "arrow.down.circle") { get(sel) }.disabled(sel.isEmpty).help("Copies to Downloads")
+                Button("Refresh", systemImage: "arrow.clockwise") { eco.ls(d.path) }
+            }
+        }
+        .onAppear { eco.ls(d.path) }
+        .onChange(of: d.path) { sel = [] }
+    }
+
+    func path(_ n: String) -> String { eco.dir.path.isEmpty ? n : "\(eco.dir.path)/\(n)" }
+    func get(_ ids: Set<String>) { for f in eco.dir.items where ids.contains(f.n) && !f.d { eco.send(["t": "get", "path": path(f.n)]) } }
 }
