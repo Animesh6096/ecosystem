@@ -101,6 +101,9 @@ struct Panel: View {
                         }
                         .font(.caption).foregroundStyle(.secondary)
                     }
+                    Spacer()
+                    Button("Mirror", systemImage: "rectangle.on.rectangle") { eco.mirror() }
+                        .buttonStyle(.glassProminent).disabled(eco.phoneIP == nil || eco.peer == nil).help("Show and control your phone in a window. Drop files on it to send them to Downloads; drop an APK to install it.")
                 }
                 if !eco.media.title.isEmpty {
                     HStack(spacing: 10) {

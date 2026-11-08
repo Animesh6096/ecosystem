@@ -199,6 +199,8 @@ class Main : ComponentActivity() {
             Tool(IcPhone, Teal, "Device management", "Manage paired devices") { tab = "Devices" }
             HorizontalDivider(Modifier.padding(horizontal = 16.dp), 0.5.dp, MaterialTheme.colorScheme.outlineVariant)
             Tool(IcHistory, Blue, "Recent transfers", "Your shared files and history") { tab = "Transfer" }
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp), 0.5.dp, MaterialTheme.colorScheme.outlineVariant)
+            Tool(IcMonitor, Purple, "Phone mirroring", "Show and control this phone on your Mac") { Eco.send(msg("mirror")) }
         }
     }
 

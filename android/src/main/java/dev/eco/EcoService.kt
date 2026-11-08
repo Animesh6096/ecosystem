@@ -160,7 +160,7 @@ class EcoService : Service() {
                 val a = withTimeout(15_000) { resolve(mac) }
                 Link(a.address.hostAddress!!, a.port, keys, name, pk, token?.unb64()).use { l ->
                     if (token != null) prefs.edit().remove("token").apply() // one try only: a stale token must never stick
-                    l.send(msg("info", "name" to name)); val info = l.recv()
+                    l.send(msg("info", "name" to name, "ip" to l.ip)); val info = l.recv()
                     Eco.link = l; Eco.state.value = State(mac, true, macOs = info.optString("os")); status("Connected to $mac", clip = true); Eco.notifs?.pushMedia()
                     coroutineScope {
                         launch { while (true) { l.send(heartbeat()); delay(20_000) } }

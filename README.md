@@ -9,6 +9,12 @@ mac/build.sh                     # → mac/build/Ecosystem.app
 android/install.sh               # build + install + re-grant auto-clipboard permissions
 ```
 
+Phone mirroring needs `brew install scrcpy`. The first Mirror (Mac panel button, or "Phone mirroring" in the phone app)
+needs the phone on USB once: it switches adb to Wi-Fi (`adb tcpip 5555`), which lasts until the phone reboots.
+Only one mirror window opens (Mirror again focuses it). While mirrored, the phone switches from gesture navigation to
+Back/Home/Recents buttons (clickable in the window) and switches back when the window closes. Drop files on the window to push them to the phone's Download folder
+(scrcpy built-in); dropping an APK installs it.
+
 Interop test (Kotlin client vs running Mac app): launch `Ecosystem.app/Contents/MacOS/Eco --pair`, then
 `ECO_PAIR=<printed uri> ECO_PORT=<port from lsof> gradle testDebugUnitTest`.
 
@@ -29,6 +35,7 @@ Interop test (Kotlin client vs running Mac app): launch `Ecosystem.app/Contents/
   - `ping` (phone → Mac), `ring` / `stopring` (Mac → phone, alarm until stopped, app opened or 30 s), `ringend` (phone → Mac).
   - `clipimg {data}` — clipboard image (PNG), both ways.
   - `capture {mode: photo|scan}` (Mac → phone) — opens camera / document scanner; result returns as `file {…, clip: true}` and lands on the Mac clipboard.
+  - `mirror` (phone → Mac) — Mac opens scrcpy on the phone's IP (sent as `ip` in the phone's `info`).
   - `mute {pkg}` (Mac → phone) — adds an app to the phone's "Notifications on Mac" off-list.
   - `clip {text}` — both ways. Mac sends on every copy (skips `org.nspasteboard.ConcealedType`); phone sends on tap/share.
   - `notif {key, app, title, text, reply}`, `unnotif {key}` (phone → Mac), `reply {key, text}` (Mac → phone).

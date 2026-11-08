@@ -62,5 +62,6 @@ class Link(host: String, port: Int, me: KeyPair, name: String, macPk: String, to
 
     fun send(m: JSONObject) = synchronized(o) { write(gcm(Cipher.ENCRYPT_MODE, tx, nt++, m.toString().toByteArray())) }
     fun recv() = JSONObject(String(gcm(Cipher.DECRYPT_MODE, rx, nr++, read())))
+    val ip: String get() = s.localAddress.hostAddress ?: "" // phone's Wi-Fi address, for mirroring
     override fun close() = s.close()
 }

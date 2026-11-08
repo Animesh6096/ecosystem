@@ -29,6 +29,8 @@ struct Hello: Codable { var name, pk, e: String; var pair: Bool? }
     @ObservationIgnored let ringer = NSSound(contentsOfFile: "/System/Library/PrivateFrameworks/ToneLibrary.framework/Versions/A/Resources/Ringtones/Opening.m4r", byReference: true) // FaceTime's default ringtone
     var callPhoto: NSImage?
     var ringing = false
+    var phoneIP: String?
+    @ObservationIgnored var mirroring: Process?
     @ObservationIgnored var lastClip = ""
     @ObservationIgnored var clipPending = 0
     @ObservationIgnored var callPanel: NSPanel?
@@ -71,7 +73,7 @@ struct Hello: Codable { var name, pk, e: String; var pair: Bool? }
         let ikm = try dh(e, ce) + dh(key, ce) + dh(e, cpk) + (pairing ? token! : Data())
         let salt = Data(SHA256.hash(data: ch + sh))
         let s = Session(c, tx: hkdf(ikm, salt, "s2c"), rx: hkdf(ikm, salt, "c2s"))
-        _ = try await s.recv() // decrypts only if the phone holds its key (and the pairing token)
+        phoneIP = try await s.recv()["ip"] as? String // decrypts only if the phone holds its key (and the pairing token)
         if pairing {
             defaults.set(h.pk, forKey: "phoneKey"); defaults.set(h.name, forKey: "phoneName")
             phoneName = h.name; token = nil; pairURI = nil
@@ -110,6 +112,7 @@ struct Hello: Codable { var name, pk, e: String; var pair: Bool? }
         case "file": try receive(m)
         case "call": callPhoto = NSImage(data: (m["photo"] as? String ?? "").unb64); call = m["name"] as? String
         case "callend": call = nil
+        case "mirror": mirror()
         case "ringend": ringing = false
         case "media": media = (m["title"] as? String ?? "", m["artist"] as? String ?? "", m["playing"] as? Bool ?? false)
         case "open":
@@ -185,6 +188,31 @@ struct Hello: Codable { var name, pk, e: String; var pair: Bool? }
         let urls = s.draggingPasteboard.readObjects(forClasses: [NSURL.self]) as? [URL] ?? []
         Task { @MainActor in for u in urls { try? await sendFile(u) } }
         return !urls.isEmpty
+    }
+
+    /// Phone mirroring via scrcpy over wireless adb. First run needs USB once: it switches adb to Wi-Fi (port 5555, lasts until the phone reboots).
+    /// One window only: while it runs, Mirror just brings it to the front.
+    /// Gesture navigation can't be done with a mouse, so the phone shows Back/Home/Recents buttons while mirrored.
+    func mirror() {
+        if mirroring?.isRunning == true {
+            NSWorkspace.shared.runningApplications.first { $0.executableURL?.lastPathComponent == "scrcpy" }?.activate()
+            return
+        }
+        guard let ip = phoneIP, ip.allSatisfy({ $0.isNumber || $0 == "." }) else { return }
+        let title = (peer ?? "Phone").filter { $0 != "'" }
+        let p = Process()
+        p.executableURL = URL(filePath: "/bin/zsh")
+        p.arguments = ["-c", """
+            export PATH=/opt/homebrew/bin:$PATH; d=\(ip):5555
+            adb connect $d >/dev/null 2>&1; adb -s $d get-state >/dev/null 2>&1 || { adb -d tcpip 5555 && sleep 3 && adb connect $d; } >/dev/null 2>&1
+            nav() { adb -s $d shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.$1; }
+            adb -s $d shell cmd overlay list | grep -q 'x] com.android.internal.systemui.navbar.gestural' && g=1 && nav threebutton
+            m() { scrcpy -s $d --window-title '\(title)' --stay-awake; }; m || { sleep 2; m; }; r=$? # first try can race the switch to Wi-Fi
+            [ -n "$g" ] && nav gestural; exit $r
+            """]
+        p.terminationHandler = { if $0.terminationStatus != 0 { notify("Couldn't mirror your phone", "Plug it in by USB once (with USB debugging on), then try again.") } }
+        try? p.run()
+        mirroring = p
     }
 
     func sendFiles() {
