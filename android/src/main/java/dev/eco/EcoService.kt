@@ -64,6 +64,25 @@ object Eco {
     }
     var ringtone: Ringtone? = null
     fun send(m: JSONObject) = scope.launch { runCatching { link?.send(m) } }
+    @Volatile var quietUntil = 0L
+    private var logcat: Process? = null
+
+    /** Auto clipboard: Android denies background apps clip-change events but logs "Denying clipboard access to <pkg>".
+     *  With READ_LOGS (adb) we see that line, then a focusable invisible activity reads the clip (overlay permission lets it launch).
+     *  A reinstall silently loses log visibility; install.sh re-grants READ_LOGS. */
+    fun watchClipboard(c: Context) {
+        if (c.checkSelfPermission(android.Manifest.permission.READ_LOGS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
+        val app = c.applicationContext
+        logcat?.destroy()
+        val p = Runtime.getRuntime().exec(arrayOf("logcat", "-T", "1", "ClipboardService:E", "*:S")).also { logcat = it }
+        thread(isDaemon = true) {
+            runCatching { p.inputStream.bufferedReader().forEachLine {
+                if (app.packageName in it && System.currentTimeMillis() > quietUntil && link != null)
+                    app.startActivity(Intent(app, Share::class.java).setAction(Share.CLIP).putExtra("auto", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } }
+        }
+    }
+
     fun stopRing() { if (ringtone != null) send(msg("ringend")); ringtone?.stop(); ringtone = null } // tells the Mac to flip Stop back to Ring
 
     /** Files travel as 1 MB base64 chunks: {t:file, name, off, last, data}. */
@@ -98,7 +117,6 @@ class EcoService : Service() {
     private val photos = object : ContentObserver(null) { override fun onChange(self: Boolean) { syncPhotos() } }
 
     override fun onBind(i: Intent?) = null
-    @Volatile private var quietUntil = 0L
 
     override fun onCreate() {
         super.onCreate(); Eco.init(this); contentResolver.registerContentObserver(Images.Media.EXTERNAL_CONTENT_URI, true, photos); syncPhotos()
@@ -106,19 +124,8 @@ class EcoService : Service() {
         getSystemService(android.net.ConnectivityManager::class.java).registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
             override fun onAvailable(n: android.net.Network) { if (Eco.link == null) startEco() }
         })
-        if (checkSelfPermission(android.Manifest.permission.READ_LOGS) == android.content.pm.PackageManager.PERMISSION_GRANTED) watchClipboard()
-    }
-
-    /** Auto clipboard: Android denies background apps clip-change events but logs "Denying clipboard access to <pkg>".
-     *  With READ_LOGS (adb) we see that line, then a focusable invisible activity reads the clip. Needs overlay permission to launch. */
-    private fun watchClipboard() {
-        getSystemService(ClipboardManager::class.java).addPrimaryClipChangedListener {}
-        thread(isDaemon = true) {
-            runCatching { Runtime.getRuntime().exec(arrayOf("logcat", "-T", "1", "ClipboardService:E", "*:S")).inputStream.bufferedReader().forEachLine {
-                if (packageName in it && System.currentTimeMillis() > quietUntil && Eco.link != null)
-                    startActivity(Intent(this, Share::class.java).setAction(Share.CLIP).putExtra("auto", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            } }
-        }
+        getSystemService(ClipboardManager::class.java).addPrimaryClipChangedListener {} // makes Android log a denial on every copy
+        Eco.watchClipboard(this)
     }
     override fun onDestroy() { job?.cancel(); Eco.link?.close(); contentResolver.unregisterContentObserver(photos) }
 
@@ -174,10 +181,10 @@ class EcoService : Service() {
     private fun handle(m: JSONObject) {
         when (m.optString("t")) {
             "hb" -> Eco.state.value = Eco.state.value.copy(macBat = m.optInt("bat", -1), macChg = m.optBoolean("chg"), macFree = m.optInt("free", -1), macTotal = m.optInt("total"))
-            "clip" -> { quietUntil = System.currentTimeMillis() + 2000; getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Mac", m.getString("text"))) }
+            "clip" -> { Eco.quietUntil = System.currentTimeMillis() + 2000; getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Mac", m.getString("text"))) }
             "clipimg" -> {
                 val f = java.io.File(cacheDir, "clip.png").apply { writeBytes(m.getString("data").unb64()) }
-                quietUntil = System.currentTimeMillis() + 2000
+                Eco.quietUntil = System.currentTimeMillis() + 2000
                 getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newUri(contentResolver, "Mac image", androidx.core.content.FileProvider.getUriForFile(this, "$packageName.files", f)))
             }
             "capture" -> startActivity(Intent(this, Capture::class.java).putExtra("mode", m.getString("mode")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

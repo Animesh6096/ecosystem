@@ -1,0 +1,10 @@
+#!/bin/sh -e
+# Build, install on the USB/wireless-adb phone, and restore auto clipboard.
+# A reinstall silently loses system-log visibility (auto clipboard needs it); revoke+grant brings it back.
+cd "$(dirname "$0")"
+JAVA_HOME=${JAVA_HOME:-/opt/homebrew/opt/openjdk@21} gradle -q assembleDebug
+adb install -r build/outputs/apk/debug/Ecosystem-debug.apk
+adb shell pm revoke dev.animesh.eco android.permission.READ_LOGS
+adb shell pm grant dev.animesh.eco android.permission.READ_LOGS
+adb shell appops set dev.animesh.eco SYSTEM_ALERT_WINDOW allow
+adb shell am start -n dev.animesh.eco/dev.eco.Main >/dev/null

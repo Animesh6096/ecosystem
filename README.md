@@ -6,8 +6,7 @@ Android ↔ Mac continuity. `mac/` = SwiftUI menu bar app (server). `android/` =
 
 ```sh
 mac/build.sh                     # → mac/build/Ecosystem.app
-cd android && JAVA_HOME=/opt/homebrew/opt/openjdk@21 gradle assembleDebug
-adb install -r android/build/outputs/apk/debug/Ecosystem-debug.apk
+android/install.sh               # build + install + re-grant auto-clipboard permissions
 ```
 
 Interop test (Kotlin client vs running Mac app): launch `Ecosystem.app/Contents/MacOS/Eco --pair`, then

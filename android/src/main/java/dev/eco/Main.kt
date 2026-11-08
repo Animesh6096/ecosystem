@@ -123,7 +123,7 @@ class Main : ComponentActivity() {
         }
     }
 
-    override fun onResume() { super.onResume(); resumes++; Eco.stopRing(); nm.cancel(3) }
+    override fun onResume() { super.onResume(); resumes++; Eco.stopRing(); nm.cancel(3); Eco.watchClipboard(this) } // restart the clipboard log watcher in case it died
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); i.data?.let(::pair) }
 
     private fun pair(u: Uri) {
