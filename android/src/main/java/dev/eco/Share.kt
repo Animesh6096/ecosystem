@@ -2,6 +2,7 @@ package dev.eco
 
 import android.Manifest.permission.READ_CONTACTS
 import android.app.Activity
+import android.app.ActivityOptions
 import android.app.Notification
 import android.app.Person
 import android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -88,6 +89,10 @@ class Notifs : NotificationListenerService() {
         val i = Intent().also { RemoteInput.addResultsToIntent(a.remoteInputs, it, Bundle().apply { a.remoteInputs.forEach { r -> putCharSequence(r.resultKey, text) } }) }
         a.actionIntent.send(this, 0, i)
     }
+
+    /** Mac clicked this notification: open it here (the Mac shows the mirror). Background start allowed via our overlay permission. */
+    fun open(key: String) = activeNotifications.find { it.key == key }?.notification?.contentIntent?.send(this, 0, null, null, null, null,
+        ActivityOptions.makeBasic().setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_ALWAYS).toBundle())
 
     fun callAction(act: String) {
         val x = call?.notification?.extras ?: return

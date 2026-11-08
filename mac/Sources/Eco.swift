@@ -30,7 +30,8 @@ struct Hello: Codable { var name, pk, e: String; var pair: Bool? }
     var callPhoto: NSImage?
     var ringing = false
     var phoneIP: String?
-    @ObservationIgnored var mirroring: Process?
+    var apps: [PhoneApp] = [] // phone launcher apps, for app windows
+    @ObservationIgnored var mirrors: [String: Process] = [:] // "" = whole screen, else package
     @ObservationIgnored var lastClip = ""
     @ObservationIgnored var clipPending = 0
     @ObservationIgnored var callPanel: NSPanel?
@@ -113,6 +114,7 @@ struct Hello: Codable { var name, pk, e: String; var pair: Bool? }
         case "call": callPhoto = NSImage(data: (m["photo"] as? String ?? "").unb64); call = m["name"] as? String
         case "callend": call = nil
         case "mirror": mirror()
+        case "apps": apps = (m["list"] as? [[String: String]] ?? []).map { PhoneApp(p: $0["p"] ?? "", n: $0["n"] ?? "") }
         case "ringend": ringing = false
         case "media": media = (m["title"] as? String ?? "", m["artist"] as? String ?? "", m["playing"] as? Bool ?? false)
         case "open":
@@ -193,26 +195,34 @@ struct Hello: Codable { var name, pk, e: String; var pair: Bool? }
     /// Phone mirroring via scrcpy over wireless adb. First run needs USB once: it switches adb to Wi-Fi (port 5555, lasts until the phone reboots).
     /// One window only: while it runs, Mirror just brings it to the front.
     /// Gesture navigation can't be done with a mouse, so the phone shows Back/Home/Recents buttons while mirrored.
-    func mirror() {
-        if mirroring?.isRunning == true {
-            NSWorkspace.shared.runningApplications.first { $0.executableURL?.lastPathComponent == "scrcpy" }?.activate()
-            return
-        }
+    /// With `app`, that app runs alone in its own window on a hidden second display, leaving the phone free; else the whole screen, phone screen off.
+    func mirror(_ app: PhoneApp? = nil) {
+        if let p = mirrors[app?.p ?? ""], p.isRunning { return front(p) }
         guard let ip = phoneIP, ip.allSatisfy({ $0.isNumber || $0 == "." }) else { return }
-        let title = (peer ?? "Phone").filter { $0 != "'" }
+        let title = (app?.n ?? peer ?? "Phone").filter { $0 != "'" }
+        let opts = app.map { "--new-display --start-app='\($0.p.filter { $0.isLetter || $0.isNumber || "._".contains($0) })'" } ?? "--turn-screen-off"
         let p = Process()
         p.executableURL = URL(filePath: "/bin/zsh")
         p.arguments = ["-c", """
             export PATH=/opt/homebrew/bin:$PATH; d=\(ip):5555
             adb connect $d >/dev/null 2>&1; adb -s $d get-state >/dev/null 2>&1 || { adb -d tcpip 5555 && sleep 3 && adb connect $d; } >/dev/null 2>&1
             nav() { adb -s $d shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.$1; }
-            adb -s $d shell cmd overlay list | grep -q 'x] com.android.internal.systemui.navbar.gestural' && g=1 && nav threebutton
-            m() { scrcpy -s $d --window-title '\(title)' --stay-awake; }; m || { sleep 2; m; }; r=$? # first try can race the switch to Wi-Fi
+            \(app == nil ? "adb -s $d shell cmd overlay list | grep -q 'x] com.android.internal.systemui.navbar.gestural' && g=1 && nav threebutton" : "")
+            m() { scrcpy -s $d --window-title '\(title)' --stay-awake \(opts); }; m || { sleep 2; m; }; r=$? # first try can race the switch to Wi-Fi
             [ -n "$g" ] && nav gestural; exit $r
             """]
         p.terminationHandler = { if $0.terminationStatus != 0 { notify("Couldn't mirror your phone", "Plug it in by USB once (with USB debugging on), then try again.") } }
         try? p.run()
-        mirroring = p
+        mirrors[app?.p ?? ""] = p
+    }
+
+    /// Activates the scrcpy window that the zsh wrapper `p` started (none yet while it's still connecting).
+    func front(_ p: Process) {
+        NSWorkspace.shared.runningApplications.first { a in
+            var i = proc_bsdinfo()
+            return a.executableURL?.lastPathComponent == "scrcpy" && proc_pidinfo(a.processIdentifier, PROC_PIDTBSDINFO, 0, &i, Int32(MemoryLayout<proc_bsdinfo>.size)) > 0
+                && i.pbi_ppid == UInt32(p.processIdentifier)
+        }?.activate()
     }
 
     func sendFiles() {
@@ -252,10 +262,13 @@ struct Hello: Codable { var name, pk, e: String; var pair: Bool? }
         await MainActor.run {
             if r.actionIdentifier == "mute" { send(["t": "mute", "pkg": info["pkg"] as? String ?? ""]) } // phone owns the muted list
             else if let text { send(["t": "reply", "key": info["key"] as? String ?? "", "text": text]) }
+            else if r.actionIdentifier == UNNotificationDefaultActionIdentifier, let key = info["key"] as? String { send(["t": "tap", "key": key]); mirror() } // opens it on the phone
             else if let p = info["path"] as? String { NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: p)]) }
         }
     }
 }
+
+struct PhoneApp: Hashable { let p: String, n: String }
 
 final class Session {
     let c: NetworkConnection<TCP>, tx: SymmetricKey, rx: SymmetricKey

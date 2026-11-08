@@ -102,8 +102,11 @@ struct Panel: View {
                         .font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button("Mirror", systemImage: "rectangle.on.rectangle") { eco.mirror() }
-                        .buttonStyle(.glassProminent).disabled(eco.phoneIP == nil || eco.peer == nil).help("Show and control your phone in a window. Drop files on it to send them to Downloads; drop an APK to install it.")
+                    Menu {
+                        Section("Open an app in its own window") { ForEach(eco.apps, id: \.self) { a in Button(a.n) { eco.mirror(a) } } }
+                    } label: { Label("Mirror", systemImage: "rectangle.on.rectangle") } primaryAction: { eco.mirror() }
+                        .fixedSize().buttonStyle(.glassProminent).disabled(eco.phoneIP == nil || eco.peer == nil)
+                        .help("Show and control your phone in a window (arrow: one app). Drop files on it to send them to Downloads; drop an APK to install it.")
                 }
                 if !eco.media.title.isEmpty {
                     HStack(spacing: 10) {

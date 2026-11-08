@@ -161,7 +161,7 @@ class EcoService : Service() {
                 Link(a.address.hostAddress!!, a.port, keys, name, pk, token?.unb64()).use { l ->
                     if (token != null) prefs.edit().remove("token").apply() // one try only: a stale token must never stick
                     l.send(msg("info", "name" to name, "ip" to l.ip)); val info = l.recv()
-                    Eco.link = l; Eco.state.value = State(mac, true, macOs = info.optString("os")); status("Connected to $mac", clip = true); Eco.notifs?.pushMedia()
+                    Eco.link = l; Eco.state.value = State(mac, true, macOs = info.optString("os")); status("Connected to $mac", clip = true); Eco.notifs?.pushMedia(); l.send(msg("apps", "list" to apps()))
                     coroutineScope {
                         launch { while (true) { l.send(heartbeat()); delay(20_000) } }
                         while (true) handle(l.recv())
@@ -171,6 +171,11 @@ class EcoService : Service() {
             delay(3000)
         }
     }
+
+    /** Launcher apps as [{p: package, n: name}], for opening one in its own mirror window on the Mac. */
+    private fun apps() = org.json.JSONArray(packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+        .map { it.activityInfo.packageName to "${it.loadLabel(packageManager)}" }.filter { it.first != packageName }.distinctBy { it.first }.sortedBy { it.second.lowercase() }
+        .map { org.json.JSONObject().put("p", it.first).put("n", it.second) })
 
     /** Heartbeat doubles as status: battery %, charging, signal bars 0-4. */
     private fun heartbeat() = getSystemService(BatteryManager::class.java).run {
@@ -191,6 +196,7 @@ class EcoService : Service() {
             "ring" -> ring()
             "stopring" -> { Eco.stopRing(); nm.cancel(3) }
             "reply" -> Eco.notifs?.reply(m.getString("key"), m.getString("text"))
+            "tap" -> Eco.notifs?.open(m.getString("key"))
             "file" -> receive(m)
             "mute" -> prefs.edit().putStringSet("muted", prefs.getStringSet("muted", setOf())!! + m.getString("pkg")).apply()
             "call" -> Eco.notifs?.callAction(m.getString("act"))
