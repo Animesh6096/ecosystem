@@ -108,7 +108,12 @@ struct Hello: Codable { var name, pk, e: String; var pair: Bool? }
         case "notif":
             let key = m["key"] as? String ?? "", app = m["app"] as? String ?? ""
             center.removeDeliveredNotifications(withIdentifiers: [key]) // chat apps update one notification per thread; re-post so each message banners
-            notify(m["title"] as? String ?? "", m["text"] as? String ?? "", sub: app, id: key, info: ["key": key, "pkg": m["pkg"] as? String ?? ""], category: m["reply"] as? Bool == true ? "reply" : "notif", sound: false)
+            let title = m["title"] as? String ?? "", text = m["text"] as? String ?? "", code = otp("\(title) \(text)")
+            if let code { // concealed: clipboard managers skip it, and so does our own sync back to the phone
+                let pb = NSPasteboard.general
+                lastClip = code; pb.clearContents(); pb.setString(code, forType: .string); pb.setData(Data(), forType: .init("org.nspasteboard.ConcealedType")); clipCount = pb.changeCount
+            }
+            notify(title, text, sub: code.map { "\(app) · Code \($0) copied" } ?? app, id: key, info: ["key": key, "pkg": m["pkg"] as? String ?? ""], category: m["reply"] as? Bool == true ? "reply" : "notif", sound: false)
         case "unnotif": center.removeDeliveredNotifications(withIdentifiers: [m["key"] as? String ?? ""])
         case "file": try receive(m)
         case "call": callPhoto = NSImage(data: (m["photo"] as? String ?? "").unb64); call = m["name"] as? String
@@ -266,6 +271,16 @@ struct Hello: Codable { var name, pk, e: String; var pair: Bool? }
             else if let p = info["path"] as? String { NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: p)]) }
         }
     }
+}
+
+/// One-time code in a notification: needs a code word, then the first 4–8 digit number that isn't money, a masked card/account, a date or a time.
+func otp(_ s: String) -> String? {
+    guard s.range(of: #"\b(otp|code|passcode|pin|verification|verify|one[- ]time|2fa|security|login|sign[- ]in)\b"#, options: [.regularExpression, .caseInsensitive]) != nil,
+          let re = try? NSRegularExpression(pattern: #"(?<![\w₹$€£*.,:/])(?<!\d-)(\d{3}[ -]\d{3}|\d{4,8})(?![\w%]|[.,:/-]\d)"#) else { return nil }
+    let ns = s as NSString
+    return re.matches(in: s, range: NSRange(location: 0, length: ns.length)).lazy.filter { m in
+        ns.substring(to: m.range.location).range(of: #"(rs\.?|inr|usd|eur|ending( in)?|a/?c|acct|card|no\.?)\s*$"#, options: [.regularExpression, .caseInsensitive]) == nil
+    }.first.map { ns.substring(with: $0.range).filter(\.isNumber) }
 }
 
 struct PhoneApp: Hashable { let p: String, n: String }

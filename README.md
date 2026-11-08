@@ -43,6 +43,8 @@ Interop test (Kotlin client vs running Mac app): launch `Ecosystem.app/Contents/
   - `mute {pkg}` (Mac → phone) — adds an app to the phone's "Notifications on Mac" off-list.
   - `clip {text}` — both ways. Mac sends on every copy (skips `org.nspasteboard.ConcealedType`); phone sends on tap/share.
   - `notif {key, app, title, text, reply}`, `unnotif {key}` (phone → Mac), `reply {key, text}` (Mac → phone).
+    Mac copies one-time codes found in `notif` to its clipboard (marked concealed). Android redacts OTP notifications for
+    listeners unless `RECEIVE_SENSITIVE_NOTIFICATIONS` app op is allowed (`install.sh` does it).
   - `file {name, off, last, data[, auto]}` — 1 MB base64 chunks; saved to Downloads on either side. `auto` (phone photo sync) → Mac `~/Pictures/Ecosystem`; screenshots also go on the Mac clipboard.
   - `call {name}`, `callend` (phone → Mac, from the dialer's call notification), `call {act: answer|decline|silence}` (Mac → phone).
   - `media {title, artist, playing}` (phone → Mac), `media {cmd: play|pause|next|prev}` (Mac → phone).
