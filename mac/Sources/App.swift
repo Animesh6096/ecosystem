@@ -33,6 +33,13 @@ func menuIcon(on: Bool) -> NSImage {
 struct CallView: View {
     let eco: Eco
     @State private var hover = false
+    @State private var keypad = false
+
+    /// Round in-call toggle, filled while on (like the iPhone call screen).
+    private func toggle(_ title: String, _ icon: String, _ on: Bool, _ act: @escaping () -> Void) -> some View {
+        Button(title, systemImage: icon, action: act).buttonStyle(.borderless).font(.body).frame(width: 30, height: 30)
+            .foregroundStyle(on ? Color.primary : .secondary).background(on ? Color.primary.opacity(0.15) : .clear, in: .circle).help(title)
+    }
 
     var body: some View {
         let name = eco.call ?? ""
@@ -46,13 +53,27 @@ struct CallView: View {
             .foregroundStyle(.white).frame(width: 44, height: 44).background(.gray.gradient).clipShape(.circle)
             VStack(alignment: .leading, spacing: 1) {
                 Text(name).font(.headline).lineLimit(1)
-                Text("Mobile · \(eco.peer ?? "phone")").font(.subheadline).foregroundStyle(.secondary)
+                Group {
+                    if let c = eco.inCall {
+                        if c.state == "active" { Text(c.since, style: .timer).monospacedDigit() } else { Text(c.state == "held" ? "On hold" : "Connecting…") }
+                    } else { Text("Mobile · \(eco.peer ?? "phone")") }
+                }.font(.subheadline).foregroundStyle(.secondary)
             }
             Spacer(minLength: 12)
-            Button("Silence", systemImage: "bell.slash.fill") { eco.callAction("silence") }.buttonStyle(.borderless).foregroundStyle(.secondary).help("Silence")
-            ForEach([("Decline", "phone.down.fill", Color.red), ("Accept", "phone.fill", .green)], id: \.0) { title, icon, tint in
-                Button(title, systemImage: icon) { eco.callAction(title == "Accept" ? "answer" : "decline") }
-                    .buttonStyle(.glassProminent).tint(tint).buttonBorderShape(.circle).controlSize(.extraLarge).help(title)
+            if let c = eco.inCall { // in-call controls; the call's audio stays on the phone
+                toggle("Mute", "mic.slash.fill", c.muted) { eco.callAction("mute") }
+                toggle("Speaker", "speaker.wave.2.fill", c.speaker) { eco.callAction("speaker") }
+                toggle("Keypad", "circle.grid.3x3.fill", keypad) { keypad.toggle() }
+                    .popover(isPresented: $keypad, arrowEdge: .bottom) { Keypad(eco: eco) }
+                if c.hold { toggle("Hold", "pause.fill", c.state == "held") { eco.callAction("hold") } }
+                Button("End", systemImage: "phone.down.fill") { eco.callAction("end") }
+                    .buttonStyle(.glassProminent).tint(.red).buttonBorderShape(.circle).controlSize(.extraLarge).help("End")
+            } else {
+                Button("Silence", systemImage: "bell.slash.fill") { eco.callAction("silence") }.buttonStyle(.borderless).foregroundStyle(.secondary).help("Silence")
+                ForEach([("Decline", "phone.down.fill", Color.red), ("Accept", "phone.fill", .green)], id: \.0) { title, icon, tint in
+                    Button(title, systemImage: icon) { eco.callAction(title == "Accept" ? "answer" : "decline") }
+                        .buttonStyle(.glassProminent).tint(tint).buttonBorderShape(.circle).controlSize(.extraLarge).help(title)
+                }
             }
         }
         .labelStyle(.iconOnly).padding(12).frame(width: 360).glassEffect(in: .rect(cornerRadius: 22))
@@ -61,6 +82,24 @@ struct CallView: View {
                 .buttonStyle(.glass).buttonBorderShape(.circle).offset(x: -6, y: -6).help("Dismiss") }
         }
         .onHover { hover = $0 }
+    }
+}
+
+/// DTMF keypad for menus ("press 1 for…"); tones play on the call from the phone.
+struct Keypad: View {
+    let eco: Eco
+    @State private var typed = ""
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Text(typed.isEmpty ? " " : typed).font(.title3.monospacedDigit()).lineLimit(1).truncationMode(.head)
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(44), spacing: 10), count: 3), spacing: 10) {
+                ForEach(Array("123456789*0#").map(String.init), id: \.self) { k in
+                    Button(k) { typed += k; eco.callAction("dtmf", key: k) }.font(.title3).frame(width: 44, height: 44)
+                        .buttonStyle(.glass).buttonBorderShape(.circle)
+                }
+            }
+        }.padding(14)
     }
 }
 

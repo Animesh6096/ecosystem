@@ -211,7 +211,7 @@ class EcoService : Service() {
             "get" -> java.io.File(Environment.getExternalStorageDirectory(), m.getString("path")).takeIf { it.isFile }?.let { Eco.sendFile(it.name, it.inputStream()) }
             "file" -> receive(m)
             "mute" -> prefs.edit().putStringSet("muted", prefs.getStringSet("muted", setOf())!! + m.getString("pkg")).apply()
-            "call" -> Eco.notifs?.callAction(m.getString("act"))
+            "call" -> Eco.notifs?.callAction(m.getString("act"), m.optString("key"))
             "media" -> Eco.notifs?.control(m.getString("cmd"))
             "open" -> m.getString("url").let { nm.notify(4, note("alerts", "Open link from $mac", it, Intent(Intent.ACTION_VIEW, Uri.parse(it)))) }
         }

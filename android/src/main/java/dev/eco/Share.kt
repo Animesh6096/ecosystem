@@ -94,12 +94,14 @@ class Notifs : NotificationListenerService() {
     fun open(key: String) = activeNotifications.find { it.key == key }?.notification?.contentIntent?.send(this, 0, null, null, null, null,
         ActivityOptions.makeBasic().setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_ALWAYS).toBundle())
 
-    fun callAction(act: String) {
+    /** Telecom companion first (any dialer, plus in-call controls); else the dialer's own notification intents. */
+    fun callAction(act: String, key: String = "") {
+        if (act == "silence") { runCatching { audio(AudioManager.ADJUST_MUTE); muted = true }; return }
+        if (Calls.act(act, key)) return
         val x = call?.notification?.extras ?: return
         when (act) {
             "answer" -> x.getParcelable(Notification.EXTRA_ANSWER_INTENT, PendingIntent::class.java)?.send()
             "decline" -> x.getParcelable(Notification.EXTRA_DECLINE_INTENT, PendingIntent::class.java)?.send()
-            "silence" -> runCatching { audio(AudioManager.ADJUST_MUTE); muted = true }
         }
     }
 
@@ -117,7 +119,7 @@ class Notifs : NotificationListenerService() {
     }
 
     private fun endCall() {
-        call = null; Eco.send(msg("callend"))
+        call = null; if (!Calls.watching) Eco.send(msg("callend")) // answered from the Mac: Calls keeps the banner as in-call controls
         if (muted) runCatching { audio(AudioManager.ADJUST_UNMUTE); muted = false }
     }
 

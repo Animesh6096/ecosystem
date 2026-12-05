@@ -25,9 +25,11 @@ struct Hello: Codable { var name, pk, e: String; var pair: Bool? }
     var notificationsOff = false
     var media = (title: "", artist: "", playing: false)
     var browser: NSRunningApplication?
-    var call: String? { didSet { if call == nil { callPanel?.orderOut(nil); ringer?.stop() } else { showCall(); ringer?.loops = true; ringer?.play() } } }
+    var call: String? { didSet { if call == nil { inCall = nil; callPanel?.orderOut(nil); ringer?.stop() } else { showCall(); ringer?.loops = true; ringer?.play() } } }
     @ObservationIgnored let ringer = NSSound(contentsOfFile: "/System/Library/PrivateFrameworks/ToneLibrary.framework/Versions/A/Resources/Ringtones/Opening.m4r", byReference: true) // FaceTime's default ringtone
     var callPhoto: NSImage?
+    /// Answered from the Mac with the phone's Telecom companion bound: the banner turns into in-call controls.
+    var inCall: (state: String, since: Date, muted: Bool, speaker: Bool, hold: Bool)?
     var ringing = false
     var phoneIP: String?
     var dir = (path: "Download", items: [PhoneFile](), error: "") // phone file browser; paths relative to shared storage
@@ -118,7 +120,9 @@ struct Hello: Codable { var name, pk, e: String; var pair: Bool? }
         case "unnotif": center.removeDeliveredNotifications(withIdentifiers: [m["key"] as? String ?? ""])
         case "file": try receive(m)
         case "call": callPhoto = NSImage(data: (m["photo"] as? String ?? "").unb64); call = m["name"] as? String
-        case "callend": call = nil
+        case "callend": call = nil; inCall = nil
+        case "incall": inCall = (m["state"] as? String ?? "", Date(timeIntervalSince1970: ((m["since"] as? NSNumber)?.doubleValue ?? 0) / 1000),
+                                 m["muted"] as? Bool ?? false, m["speaker"] as? Bool ?? false, m["hold"] as? Bool ?? false)
         case "mirror": mirror()
         case "ls": dir = (m["path"] as? String ?? "", (m["items"] as? [[String: Any]] ?? []).map {
             PhoneFile(n: $0["n"] as? String ?? "", d: $0["d"] as? Bool ?? false, s: ($0["s"] as? NSNumber)?.int64Value ?? 0, m: ($0["m"] as? NSNumber)?.doubleValue ?? 0) }, m["err"] as? String ?? "")
@@ -132,7 +136,11 @@ struct Hello: Codable { var name, pk, e: String; var pair: Bool? }
     }
 
     // Call audio stays on the phone: macOS refuses Bluetooth hands-free audio (SCO) for third-party apps, both directions (tested).
-    func callAction(_ act: String) { send(["t": "call", "act": act]); if act == "silence" { ringer?.stop() } else { call = nil } }
+    /// answer keeps the banner: the phone either sends in-call state (companion bound) or callend (dialer intent fallback).
+    func callAction(_ act: String, key: String = "") {
+        send(["t": "call", "act": act, "key": key])
+        if ["silence", "answer"].contains(act) { ringer?.stop() } else if act == "decline" || act == "end" { call = nil; inCall = nil }
+    }
 
     /// Floating, non-activating glass panel in the top-right corner, like Continuity's call alert.
     func showCall() {
@@ -144,7 +152,7 @@ struct Hello: Codable { var name, pk, e: String; var pair: Bool? }
         p.setContentSize(p.contentView!.fittingSize)
         if let f = NSScreen.main?.visibleFrame { p.setFrameTopLeftPoint(.init(x: f.maxX - p.frame.width - 12, y: f.maxY - 12)) }
         p.orderFrontRegardless(); callPanel = p
-        let c = call; Task { try? await Task.sleep(for: .seconds(60)); if call == c { call = nil } } // safety net if no end event arrives
+        let c = call; Task { try? await Task.sleep(for: .seconds(60)); if call == c && inCall == nil { call = nil } } // safety net if no end event arrives
     }
 
     /// Sends the front tab of the last-used browser to the phone (asks once for Automation permission).

@@ -10,4 +10,5 @@ adb shell pm grant dev.animesh.eco android.permission.READ_LOGS
 adb shell appops set dev.animesh.eco SYSTEM_ALERT_WINDOW allow
 adb shell appops set dev.animesh.eco MANAGE_EXTERNAL_STORAGE allow # phone file browser on the Mac
 adb shell appops set dev.animesh.eco RECEIVE_SENSITIVE_NOTIFICATIONS allow # Android hides one-time codes from listeners otherwise
+adb shell appops set dev.animesh.eco MANAGE_ONGOING_CALLS allow # Telecom binds Calls.kt: answer/end/hold/keypad with any dialer
 adb shell am start -n dev.animesh.eco/dev.eco.Main >/dev/null
