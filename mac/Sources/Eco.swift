@@ -7,7 +7,7 @@ import ServiceManagement
 import SwiftUI
 import UserNotifications
 
-// Protocol: see README.md. Mac is the server; the phone finds it via Bonjour.
+// Protocol: see docs/PROTOCOL.md. Mac is the server; the phone finds it via Bonjour.
 
 let defaults = UserDefaults.standard
 let macName = Host.current().localizedName ?? "Mac"

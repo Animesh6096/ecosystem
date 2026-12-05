@@ -22,7 +22,7 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 import org.json.JSONObject
 
-// Encrypted link to the Mac. Pure JVM so it runs in unit tests too. Protocol: see README.md.
+// Encrypted link to the Mac. Pure JVM so it runs in unit tests too. Protocol: see docs/PROTOCOL.md.
 
 fun ByteArray.b64(): String = Base64.getUrlEncoder().withoutPadding().encodeToString(this)
 fun String.unb64(): ByteArray = Base64.getUrlDecoder().decode(this)
