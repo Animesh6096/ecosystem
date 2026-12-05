@@ -1,0 +1,3 @@
+Bricolage Grotesque: SIL Open Font License 1.1 (c) The Bricolage Grotesque Project Authors, https://github.com/ateliertriay/bricolage
+IBM Plex Mono: SIL Open Font License 1.1 (c) IBM Corp., https://github.com/IBM/plex
+Full license text: https://openfontlicense.org

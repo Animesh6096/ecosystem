@@ -4,13 +4,14 @@
 
 ## Key facts
 - Platforms: macOS 26 or later (Swift/SwiftUI menu bar app), Android 13 or later (Kotlin/Jetpack Compose app).
-- Price: free. Install: build from source (mac/build.sh, android/install.sh); no prebuilt downloads yet.
+- Price: free. Download: https://github.com/Animesh6096/ecosystem/releases/latest/download/Ecosystem.dmg (macOS 26+, Apple silicon) and https://github.com/Animesh6096/ecosystem/releases/latest/download/Ecosystem.apk (Android 13+), or build from source (mac/build.sh, android/install.sh). Current version 0.1.0.
 - Calls: Continuity-style banner with caller name and photo; Accept, Decline, Silence; in-call Mute, Speaker, Keypad, Hold, End with any dialer. Call audio stays on the phone (macOS blocks the Bluetooth hands-free voice link for third-party apps).
 - Clipboard: automatic both ways, text and images; skips passwords and dictation-tool pastes; one-time codes from phone notifications are copied on the Mac.
 - Screens: phone mirroring via scrcpy (whole phone or single apps in windows); the phone as a second Mac display over H.264 with touch input.
 - Some features need a one-time adb setup (auto clipboard, call controls, mirroring, reconnect after reboot); the install script does it.
 
 ## Links
+- Website: https://ecosystem.animesh.tech/
 - Source code and README: https://github.com/Animesh6096/ecosystem
 - Protocol reference: https://github.com/Animesh6096/ecosystem/blob/main/docs/PROTOCOL.md
 - Author: https://animesh.tech
