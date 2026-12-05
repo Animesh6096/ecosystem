@@ -129,10 +129,11 @@ class EcoService : Service() {
         super.onCreate(); Eco.init(this); contentResolver.registerContentObserver(Images.Media.EXTERNAL_CONTENT_URI, true, photos); syncPhotos()
         // Wi-Fi back → retry now instead of waiting out the backoff
         getSystemService(android.net.ConnectivityManager::class.java).registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(n: android.net.Network) { if (Eco.link == null) startEco() }
+            override fun onAvailable(n: android.net.Network) { WirelessAdb.start(this@EcoService); if (Eco.link == null) startEco() }
         })
         getSystemService(ClipboardManager::class.java).addPrimaryClipChangedListener {} // makes Android log a denial on every copy
         Eco.watchClipboard(this)
+        WirelessAdb.start(this)
     }
     override fun onDestroy() { job?.cancel(); Eco.link?.close(); contentResolver.unregisterContentObserver(photos) }
 
@@ -168,7 +169,7 @@ class EcoService : Service() {
                 Link(a.address.hostAddress!!, a.port, keys, name, pk, token?.unb64()).use { l ->
                     if (token != null) prefs.edit().remove("token").apply() // one try only: a stale token must never stick
                     l.send(msg("info", "name" to name, "ip" to l.ip)); val info = l.recv()
-                    Eco.link = l; Eco.state.value = State(mac, true, macOs = info.optString("os")); status("Connected to $mac", clip = true); Eco.notifs?.pushMedia(); l.send(msg("apps", "list" to apps()))
+                    Eco.link = l; Eco.state.value = State(mac, true, macOs = info.optString("os")); status("Connected to $mac", clip = true); Eco.notifs?.pushMedia(); l.send(msg("apps", "list" to apps())); if (WirelessAdb.port > 0) l.send(msg("adb", "port" to WirelessAdb.port))
                     coroutineScope {
                         launch { while (true) { l.send(heartbeat()); delay(20_000) } }
                         while (true) handle(l.recv())

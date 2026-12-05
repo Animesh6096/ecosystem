@@ -33,6 +33,7 @@ struct Hello: Codable { var name, pk, e: String; var pair: Bool? }
     var ringing = false
     var display: PhoneDisplay? // phone as a second monitor, while on
     var phoneIP: String?
+    var adbPort: Int? // phone's wireless debugging port (WirelessAdb.kt): no cable needed after a reboot
     var dir = (path: "Download", items: [PhoneFile](), error: "") // phone file browser; paths relative to shared storage
     var apps: [PhoneApp] = [] // phone launcher apps, for app windows
     @ObservationIgnored var mirrors: [String: Process] = [:] // "" = whole screen, else package
@@ -132,6 +133,7 @@ struct Hello: Codable { var name, pk, e: String; var pair: Bool? }
             PhoneFile(n: $0["n"] as? String ?? "", d: $0["d"] as? Bool ?? false, s: ($0["s"] as? NSNumber)?.int64Value ?? 0, m: ($0["m"] as? NSNumber)?.doubleValue ?? 0) }, m["err"] as? String ?? "")
         case "apps": apps = (m["list"] as? [[String: String]] ?? []).map { PhoneApp(p: $0["p"] ?? "", n: $0["n"] ?? "") }
         case "ringend": ringing = false
+        case "adb": adbPort = m["port"] as? Int
         case "media": media = (m["title"] as? String ?? "", m["artist"] as? String ?? "", m["playing"] as? Bool ?? false)
         case "open":
             if let u = URL(string: m["url"] as? String ?? ""), ["http", "https"].contains(u.scheme) { NSWorkspace.shared.open(u) }
@@ -241,7 +243,8 @@ struct Hello: Codable { var name, pk, e: String; var pair: Bool? }
         return !urls.isEmpty
     }
 
-    /// Phone mirroring via scrcpy over wireless adb. First run needs USB once: it switches adb to Wi-Fi (port 5555, lasts until the phone reboots).
+    /// Phone mirroring via scrcpy over wireless adb: the phone's wireless debugging port when it told us (survives reboots),
+    /// else legacy adb-over-Wi-Fi on 5555, which needs USB once and lasts until the phone reboots.
     /// One window only: while it runs, Mirror just brings it to the front.
     /// Gesture navigation can't be done with a mouse, so the phone shows Back/Home/Recents buttons while mirrored.
     /// With `app`, that app runs alone in its own window on a hidden second display, leaving the phone free; else the whole screen, phone screen off.
@@ -253,8 +256,8 @@ struct Hello: Codable { var name, pk, e: String; var pair: Bool? }
         let p = Process()
         p.executableURL = URL(filePath: "/bin/zsh")
         p.arguments = ["-c", """
-            export PATH=/opt/homebrew/bin:$PATH; d=\(ip):5555
-            adb connect $d >/dev/null 2>&1; adb -s $d get-state >/dev/null 2>&1 || { adb -d tcpip 5555 && sleep 3 && adb connect $d; } >/dev/null 2>&1
+            export PATH=/opt/homebrew/bin:$PATH; d=\(ip):\(adbPort ?? 5555)
+            adb connect $d >/dev/null 2>&1; adb -s $d get-state >/dev/null 2>&1 || { d=\(ip):5555; adb connect $d; adb -s $d get-state || { adb -d tcpip 5555 && sleep 3 && adb connect $d; }; } >/dev/null 2>&1
             nav() { adb -s $d shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.$1; }
             \(app == nil ? "adb -s $d shell cmd overlay list | grep -q 'x] com.android.internal.systemui.navbar.gestural' && g=1 && nav threebutton" : "")
             m() { scrcpy -s $d --window-title '\(title)' --stay-awake \(opts); }; m || { sleep 2; m; }; r=$? # first try can race the switch to Wi-Fi
