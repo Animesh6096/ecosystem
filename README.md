@@ -1,12 +1,19 @@
-# Ecosystem
+<p align="center"><img src="site/logo.svg" width="112" alt="Ecosystem logo"></p>
 
-Your Android phone and your Mac, working together — like Apple's Continuity, for Android.
+<h1 align="center">Ecosystem</h1>
 
-No account, no cloud, no telemetry. Your devices talk directly over your Wi-Fi, end-to-end encrypted.
+<p align="center"><b>Your Android phone and your Mac, working together — like Apple's Continuity, for Android.</b><br>
+Shared clipboard · notifications with reply · calls on your Mac · files and photos · phone mirroring · phone as a second display</p>
 
-![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)
-![macOS 26+](https://img.shields.io/badge/macOS-26%2B-black)
-![Android 13+](https://img.shields.io/badge/Android-13%2B-3DDC84)
+<p align="center">No account, no cloud, no telemetry. Your devices talk directly over your Wi-Fi, end-to-end encrypted.</p>
+
+<p align="center">
+  <img alt="License: GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-blue">
+  <img alt="macOS 26+" src="https://img.shields.io/badge/macOS-26%2B-black">
+  <img alt="Android 13+" src="https://img.shields.io/badge/Android-13%2B-3DDC84">
+</p>
+
+**Ecosystem** is a free, open-source pair of apps — a macOS menu bar app and an Android app — that make an Android phone and a Mac work together the way an iPhone and a Mac do: copy on one and paste on the other, see and answer phone calls and notifications on the Mac, send files and links both ways, and show the phone on the Mac or the Mac on the phone.
 
 ## Features
 
@@ -235,6 +242,10 @@ The interop test steps are in [docs/PROTOCOL.md](docs/PROTOCOL.md#interop-test).
 - [scrcpy](https://github.com/Genymobile/scrcpy) (Genymobile, Apache-2.0): used as an external tool for mirroring. Not bundled.
 - Google ML Kit: QR code scanner and document scanner.
 - [TwinDesk](https://github.com/InukaAsith/TwinDesk) (GPL-3.0): ideas, not code. In-call control through `MANAGE_ONGOING_CALLS`, switching wireless debugging back on, companion-device linking, and the virtual-display approach.
+
+## Author
+
+Made by **Animesh Bhattacharjee** — [animesh.tech](https://animesh.tech). Issues and pull requests are welcome.
 
 ## License
 
