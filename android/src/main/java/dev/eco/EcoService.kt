@@ -77,11 +77,17 @@ object Eco {
         logcat?.destroy()
         val p = Runtime.getRuntime().exec(arrayOf("logcat", "-T", "1", "ClipboardService:E", "*:S")).also { logcat = it }
         thread(isDaemon = true) {
-            runCatching { p.inputStream.bufferedReader().forEachLine {
-                if (app.packageName in it && System.currentTimeMillis() > quietUntil && link != null)
-                    app.startActivity(Intent(app, Share::class.java).setAction(Share.CLIP).putExtra("auto", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            } }
+            runCatching { p.inputStream.bufferedReader().forEachLine { if (app.packageName in it) copied(app) } }
         }
+    }
+
+    private var lastCopy = 0L
+    /** Something was copied on the phone (logcat line or ClipWatch): a focusable invisible activity reads and sends it. */
+    @Synchronized fun copied(c: Context) {
+        val now = System.currentTimeMillis()
+        if (now < quietUntil || link == null || now - lastCopy < 800) return // our own write from the Mac, offline, or the other trigger already fired
+        lastCopy = now
+        c.applicationContext.run { startActivity(Intent(this, Share::class.java).setAction(Share.CLIP).putExtra("auto", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
 
     fun stopRing() { if (ringtone != null) send(msg("ringend")); ringtone?.stop(); ringtone = null } // tells the Mac to flip Stop back to Ring

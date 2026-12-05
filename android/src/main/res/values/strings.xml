@@ -1,0 +1,3 @@
+<resources>
+    <string name="clipwatch">Sends what you copy on this phone to your Mac. Ecosystem only watches for the system\'s "copied" popup; it doesn\'t read the screen.</string>
+</resources>

@@ -261,7 +261,8 @@ class Main : ComponentActivity() {
             { Item(IcList, Blue, "Choose apps", "Pick which apps reach your Mac") { apps = true } })
         Group("Features",
             { Item(IcPhone, Green, "Caller names", "Who's calling, with photo", granted(READ_CONTACTS)) { ask.launch(READ_CONTACTS) } },
-            { Item(IcCopy, Teal, "Auto clipboard", "Copies sync without a tap · adb setup", Settings.canDrawOverlays(this@Main) && granted(READ_LOGS)) { open(Settings.ACTION_MANAGE_OVERLAY_PERMISSION) } },
+            { Item(IcCopy, Teal, "Auto clipboard", "Copies sync without a tap · adb setup", Settings.canDrawOverlays(this@Main) &&
+                ("${Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)}".contains("ClipWatch") || granted(READ_LOGS))) { open(Settings.ACTION_MANAGE_OVERLAY_PERMISSION) } },
             { Item(IcCamera, Amber, "Photo sync", "New photos and screenshots go to your Mac", granted(READ_MEDIA_IMAGES)) { ask.launch(READ_MEDIA_IMAGES) } },
             { Item(IcDrive, Blue, "Phone files on Mac", "Browse and copy files from your Mac", Environment.isExternalStorageManager()) {
                 startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName"))) } })
