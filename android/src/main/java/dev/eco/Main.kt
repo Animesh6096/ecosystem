@@ -139,6 +139,20 @@ class Main : ComponentActivity() {
     private fun granted(p: String) = checkSelfPermission(p) == PERMISSION_GRANTED
     private fun open(action: String, extra: Pair<String, String>? = null) =
         startActivity(Intent(action, "package:$packageName".toUri().takeIf { extra == null }).apply { extra?.let { putExtra(it.first, it.second) } })
+    private val cdm by lazy { getSystemService(android.companion.CompanionDeviceManager::class.java) }
+    private val linkUi = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { resumes++ }
+    /** Android's companion link to the Mac (paired over Bluetooth): while linked, Android and phone makers' app killers leave
+     *  Ecosystem running and let it use data and start its service from the background. One tap in the system's chooser. */
+    private fun linkMac() {
+        val f = android.companion.BluetoothDeviceFilter.Builder()
+            .apply { prefs.getString("mac", null)?.let { setNamePattern(java.util.regex.Pattern.compile(java.util.regex.Pattern.quote(it))) } }.build()
+        cdm.associate(android.companion.AssociationRequest.Builder().addDeviceFilter(f).setSingleDevice(true).build(), mainExecutor,
+            object : android.companion.CompanionDeviceManager.Callback() {
+                override fun onAssociationPending(s: android.content.IntentSender) = linkUi.launch(androidx.activity.result.IntentSenderRequest.Builder(s).build())
+                override fun onAssociationCreated(i: android.companion.AssociationInfo) { resumes++ }
+                override fun onFailure(e: CharSequence?) { android.widget.Toast.makeText(this@Main, "Pair the Mac over Bluetooth first (Settings › Connected devices)", android.widget.Toast.LENGTH_LONG).show() }
+            })
+    }
     private fun sendClipboard() = startActivity(Intent(this, Share::class.java).setAction(Share.CLIP))
     private val pick = registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
         uris.forEach { u -> runCatching { Eco.sendFile(contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> c.moveToFirst(); c.getString(0) } ?: "file", contentResolver.openInputStream(u)!!) } }
@@ -269,7 +283,8 @@ class Main : ComponentActivity() {
         Group("Permissions",
             { Item(IcBell, Purple, "Notifications", "Status, rings and received files", granted(POST_NOTIFICATIONS)) { ask.launch(POST_NOTIFICATIONS) } },
             { Item(IcBattery, Green, "Run in background", "Stay connected with the screen off", getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)) {
-                open(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS) } })
+                open(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS) } },
+            { Item(IcMonitor, Blue, "Link with Mac", "Android never stops Ecosystem in the background", cdm.myAssociations.isNotEmpty(), ::linkMac) })
     }
 
     /** Per-app switch: off = that app's notifications never leave the phone. All launcher apps + any seen posting. */
