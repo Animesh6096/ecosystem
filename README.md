@@ -5,6 +5,8 @@
 <p align="center"><b>Your Android phone and your Mac, working together — like Apple's Continuity, for Android.</b><br>
 Shared clipboard · notifications with reply · calls on your Mac · files and photos · phone mirroring · phone as a second display</p>
 
+<p align="center"><a href="https://ecosystem.animesh.tech/"><b>ecosystem.animesh.tech</b></a></p>
+
 <p align="center">No account, no cloud, no telemetry. Your devices talk directly over your Wi-Fi, end-to-end encrypted.</p>
 
 <p align="center">
@@ -83,7 +85,35 @@ Shared clipboard · notifications with reply · calls on your Mac · files and p
 
 ## Install
 
-There are no prebuilt releases yet. Build from source.
+### Download
+
+| | File | Requirements |
+|---|---|---|
+| Mac | [**Ecosystem.dmg**](https://github.com/Animesh6096/ecosystem/releases/latest/download/Ecosystem.dmg) | macOS 26 or later, Apple silicon |
+| Android | [**Ecosystem.apk**](https://github.com/Animesh6096/ecosystem/releases/latest/download/Ecosystem.apk) | Android 13 or later |
+
+All versions and checksums: [Releases](https://github.com/Animesh6096/ecosystem/releases).
+
+1. **Mac:** open the DMG and drag Ecosystem to Applications. It isn't notarized by Apple (that needs a paid developer account), so on first launch go to System Settings › Privacy & Security and click **Open Anyway**. Ecosystem then lives in the menu bar.
+2. **Phone:** download the APK on the phone, open it and allow installing from your browser or file manager.
+3. **Pair:** click Ecosystem in the menu bar, choose **Pair Phone…**, and scan the QR code with the phone app. Then grant the permissions the phone app asks for.
+4. **Mirroring:** `brew install scrcpy` on the Mac, turn on USB debugging on the phone, and plug it in once.
+
+**Optional extras over adb.** With the phone on USB debugging and [platform-tools](https://developer.android.com/tools/releases/platform-tools) on the Mac, these unlock in-call controls with any dialer, one-time code copying on Android 15+, the logcat clipboard fallback and cable-free reconnects after reboots:
+
+```sh
+P=dev.animesh.eco
+adb shell pm grant $P android.permission.READ_LOGS
+adb shell pm grant $P android.permission.WRITE_SECURE_SETTINGS
+adb shell appops set $P SYSTEM_ALERT_WINDOW allow
+adb shell appops set $P MANAGE_EXTERNAL_STORAGE allow
+adb shell appops set $P RECEIVE_SENSITIVE_NOTIFICATIONS allow
+adb shell appops set $P MANAGE_ONGOING_CALLS allow
+```
+
+For automatic phone-to-Mac clipboard, turn on the **Ecosystem clipboard** accessibility service in the phone's settings (on Android 13+, first App info › ⋮ › **Allow restricted settings**), or enable it over adb as `install.sh` does.
+
+### Build from source
 
 **Mac app**
 
@@ -103,7 +133,7 @@ Connect the phone over USB (USB debugging on), then:
 android/install.sh
 ```
 
-It builds the debug APK, installs it, grants the permissions that only adb can grant, and opens the app. If several devices are attached, set `ANDROID_SERIAL`.
+It builds the debug APK, installs it, grants the permissions that only adb can grant, and opens the app. If several devices are attached, set `ANDROID_SERIAL`. A debug build can't replace the downloaded release APK (they're signed with different keys): uninstall one before installing the other.
 
 What `install.sh` grants:
 
