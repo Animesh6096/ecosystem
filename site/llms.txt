@@ -1,0 +1,16 @@
+# Ecosystem
+
+> Free, open-source Continuity for an Android phone and a Mac. A macOS menu bar app and an Android app share the clipboard, mirror notifications with reply, show and control incoming calls on the Mac, send files, photos and links both ways, mirror the phone in a window and turn the phone into a second display for the Mac. No account, no cloud: the devices talk directly over the local network, end-to-end encrypted (P-256 key exchange, AES-256-GCM). License: GPL-3.0. Author: Animesh Bhattacharjee (https://animesh.tech).
+
+## Key facts
+- Platforms: macOS 26 or later (Swift/SwiftUI menu bar app), Android 13 or later (Kotlin/Jetpack Compose app).
+- Price: free. Install: build from source (mac/build.sh, android/install.sh); no prebuilt downloads yet.
+- Calls: Continuity-style banner with caller name and photo; Accept, Decline, Silence; in-call Mute, Speaker, Keypad, Hold, End with any dialer. Call audio stays on the phone (macOS blocks the Bluetooth hands-free voice link for third-party apps).
+- Clipboard: automatic both ways, text and images; skips passwords and dictation-tool pastes; one-time codes from phone notifications are copied on the Mac.
+- Screens: phone mirroring via scrcpy (whole phone or single apps in windows); the phone as a second Mac display over H.264 with touch input.
+- Some features need a one-time adb setup (auto clipboard, call controls, mirroring, reconnect after reboot); the install script does it.
+
+## Links
+- Source code and README: https://github.com/Animesh6096/ecosystem
+- Protocol reference: https://github.com/Animesh6096/ecosystem/blob/main/docs/PROTOCOL.md
+- Author: https://animesh.tech
