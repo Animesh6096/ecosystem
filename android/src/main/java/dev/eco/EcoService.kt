@@ -202,6 +202,8 @@ class EcoService : Service() {
                 Eco.quietUntil = System.currentTimeMillis() + 2000
                 getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newUri(contentResolver, "Mac image", androidx.core.content.FileProvider.getUriForFile(this, "$packageName.files", f)))
             }
+            "display" -> startActivity(Intent(this, MacScreen::class.java).putExtra("host", Eco.link?.macIp).putExtra("port", m.getInt("port"))
+                .putExtra("k", m.getString("k")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             "capture" -> startActivity(Intent(this, Capture::class.java).putExtra("mode", m.getString("mode")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             "ring" -> ring()
             "stopring" -> { Eco.stopRing(); nm.cancel(3) }

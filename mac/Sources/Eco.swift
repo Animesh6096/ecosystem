@@ -31,6 +31,7 @@ struct Hello: Codable { var name, pk, e: String; var pair: Bool? }
     /// Answered from the Mac with the phone's Telecom companion bound: the banner turns into in-call controls.
     var inCall: (state: String, since: Date, muted: Bool, speaker: Bool, hold: Bool)?
     var ringing = false
+    var display: PhoneDisplay? // phone as a second monitor, while on
     var phoneIP: String?
     var dir = (path: "Download", items: [PhoneFile](), error: "") // phone file browser; paths relative to shared storage
     var apps: [PhoneApp] = [] // phone launcher apps, for app windows
@@ -164,6 +165,17 @@ struct Hello: Codable { var name, pk, e: String; var pair: Bool? }
 
     func send(_ m: [String: Any]) { Task { try? await session?.send(m) } }
 
+    /// Phone as a second monitor: listen, hand the phone a port + one-time key; it opens a full-screen viewer and connects.
+    func toggleDisplay() {
+        if let d = display { return d.stop() }
+        // The whole-screen mirror runs with --turn-screen-off, which would black out the phone; scrcpy restores the screen as it quits.
+        if let p = mirrors[""], p.isRunning, let pid = scrcpy(of: p)?.processIdentifier { kill(pid, SIGTERM) }
+        _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true] as CFDictionary) // touches become clicks
+        let d = PhoneDisplay(); display = d
+        d.onEnd = { [weak self] in if self?.display === d { self?.display = nil } }
+        do { try d.start { port in self.send(["t": "display", "port": Int(port), "k": d.key.withUnsafeBytes { Data($0) }.b64]) } } catch { display = nil }
+    }
+
     func checkNotifications() { Task { notificationsOff = await center.notificationSettings().authorizationStatus != .authorized } }
 
     func pollClipboard() {
@@ -233,12 +245,14 @@ struct Hello: Codable { var name, pk, e: String; var pair: Bool? }
     }
 
     /// Activates the scrcpy window that the zsh wrapper `p` started (none yet while it's still connecting).
-    func front(_ p: Process) {
+    func front(_ p: Process) { scrcpy(of: p)?.activate() }
+
+    func scrcpy(of p: Process) -> NSRunningApplication? {
         NSWorkspace.shared.runningApplications.first { a in
             var i = proc_bsdinfo()
             return a.executableURL?.lastPathComponent == "scrcpy" && proc_pidinfo(a.processIdentifier, PROC_PIDTBSDINFO, 0, &i, Int32(MemoryLayout<proc_bsdinfo>.size)) > 0
                 && i.pbi_ppid == UInt32(p.processIdentifier)
-        }?.activate()
+        }
     }
 
     /// Services menu "Send to Phone" (right-click in any app): files transfer, a link opens on the phone, other text goes to its clipboard.

@@ -4,5 +4,8 @@ import PackageDescription
 let package = Package(
     name: "Eco",
     platforms: [.macOS(.v26)],
-    targets: [.executableTarget(name: "Eco", path: "Sources", swiftSettings: [.swiftLanguageMode(.v5)])]
+    targets: [
+        .target(name: "VD", path: "VD"), // private CGVirtualDisplay header (phone as display)
+        .executableTarget(name: "Eco", dependencies: ["VD"], path: "Sources", swiftSettings: [.swiftLanguageMode(.v5)]),
+    ]
 )

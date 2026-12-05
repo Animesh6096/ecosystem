@@ -145,10 +145,13 @@ struct Panel: View {
                     Spacer()
                     Button("Phone Files", systemImage: "folder") { openWindow(id: "files"); NSApp.activate() }
                         .labelStyle(.iconOnly).buttonStyle(.glass).disabled(eco.peer == nil).help("Browse your phone's files and copy them to this Mac")
+                    Button("Use as Display", systemImage: "display") { eco.toggleDisplay() }
+                        .labelStyle(.iconOnly).buttonStyle(.glass).tint(eco.display == nil ? nil : .accentColor).disabled(eco.peer == nil && eco.display == nil)
+                        .help(eco.display == nil ? "Use your phone as a second display for this Mac" : "Stop using your phone as a display")
                     Menu {
                         Section("Open an app in its own window") { ForEach(eco.apps, id: \.self) { a in Button(a.n) { eco.mirror(a) } } }
                     } label: { Label("Mirror", systemImage: "rectangle.on.rectangle") } primaryAction: { eco.mirror() }
-                        .fixedSize().buttonStyle(.glassProminent).disabled(eco.phoneIP == nil || eco.peer == nil)
+                        .fixedSize().buttonStyle(.glassProminent).disabled(eco.phoneIP == nil || eco.peer == nil || eco.display != nil) // mirroring turns the phone screen off
                         .help("Show and control your phone in a window (arrow: one app). Drop files on it to send them to Downloads; drop an APK to install it.")
                 }
                 if !eco.media.title.isEmpty {
